@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https: http: mind-media:; connect-src 'self' mind-media: mind-model: mind-pdf:; media-src 'self' blob: mind-media: mind-local:; style-src 'self' 'unsafe-inline'; script-src 'self' mind-pdf: 'wasm-unsafe-eval'; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https: http: mind-media:; connect-src 'self' mind-media: mind-model: mind-pdf: mind-ai:; media-src 'self' blob: mind-media: mind-local:; style-src 'self' 'unsafe-inline'; script-src 'self' mind-pdf: mind-ai: blob: 'wasm-unsafe-eval'; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'" />
   <title>Capsa</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -54,5 +54,7 @@
   <script src="search.js"></script>
   <script src="premium.js"></script>
   <script src="links.js"></script>
+  <script src="smart-core.js"></script>
+  <script src="smart.js"></script>
 </body>
 </html>

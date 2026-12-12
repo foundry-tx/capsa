@@ -14,6 +14,11 @@ Their full license texts are in the [`licenses/`](licenses) folder and are shipp
 | `@tesseract.js-data/eng` | English OCR language data | MIT (as declared by the package) | package metadata |
 | [Human](https://github.com/vladmandic/human) | Detecting people and objects in pictures | MIT | [human-MIT](licenses/human-MIT.txt) |
 | `@vladmandic/human-models` (BlazeFace, CenterNet) | Models for the above | MIT (as declared by the package) | [human-models-MIT](licenses/human-models-MIT.txt) |
+| [transformers.js](https://github.com/huggingface/transformers.js) | Runs the smart-search models in the window (`renderer/vendor/ai`) | Apache-2.0 | [transformers.js-Apache-2.0](licenses/transformers.js-Apache-2.0.txt) |
+| [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) | Runs the models (WebAssembly) | MIT | [onnxruntime-web-MIT](licenses/onnxruntime-web-MIT.txt) |
+| [CLIP ViT-B/32](https://github.com/openai/CLIP) (quantized ONNX conversion by Xenova) | Understanding pictures and short phrases | MIT | [clip-MIT](licenses/clip-MIT.txt) |
+| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) (quantized ONNX conversion by Xenova) | Understanding sentences | Apache-2.0 | [all-MiniLM-L6-v2-Apache-2.0](licenses/all-MiniLM-L6-v2-Apache-2.0.txt) |
+| [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv4 detection and recognition models, packaged for ONNX by `@gutenye/ocr-models` | Reading text in pictures | Apache-2.0 (models), MIT (package) | [paddleocr-Apache-2.0](licenses/paddleocr-Apache-2.0.txt) |
 | Inter | Interface font | SIL Open Font License 1.1 | [font-inter](licenses/font-inter-OFL-1.1.txt) |
 | Newsreader | Reading font | SIL Open Font License 1.1 | [font-newsreader](licenses/font-newsreader-OFL-1.1.txt) |
 | Instrument Serif | Display font | SIL Open Font License 1.1 | [font-instrument-serif](licenses/font-instrument-serif-OFL-1.1.txt) |
@@ -28,4 +33,9 @@ as long as the license text travels with the fonts, which is why it is included 
 - The face and object **model files** (`renderer/vendor/human/models`) are declared MIT by the npm package. Confirm the
   upstream licenses of the BlazeFace and CenterNet models themselves.
 - The English OCR language data is declared MIT by its package. Confirm against the upstream Tesseract data license.
+- **Smart-search model files** are downloaded by `npm run models`, not stored in git. Confirm each model's license on its own page
+  (CLIP: MIT, MiniLM: Apache-2.0, PP-OCRv4: Apache-2.0) and note that the training data of CLIP and MiniLM is not covered by those licenses.
+  The Apache-2.0 files in `licenses/` are the standard license text; add each upstream project's own copyright line before release.
+  CLIP is known to reproduce social biases (for example in how it matches people or occupations to words); Capsa only uses it to rank
+  your own pictures against your own search words, but say so if you describe it.
 - Re-run a license scan (for example `npx license-checker --production`) whenever dependencies change.

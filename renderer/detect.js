@@ -306,7 +306,7 @@ async function pickScreenColor() {
 const ocrEnabled = () => { try { return localStorage.getItem('ocr') !== 'off'; } catch { return true; } };
 const localImg = (it) => typeof it.image === 'string' && (it.image.startsWith('mind-media://') || it.image.startsWith('data:'));
 const needsAnalysis = (it) => !it.trashed && localImg(it) && it.analyzed !== 1;
-const needsOcr = (it) => !it.trashed && it.type === 'image' && !it.ocrDone && typeof it.image === 'string' && it.image.startsWith('mind-media://') && !/\.svg$/i.test(it.image);
+const needsOcr = (it) => !it.trashed && it.type === 'image' && (!it.ocrDone || (!it.ocr && it.ocrV !== 2 && typeof smartOcrReady === 'function' && smartOcrReady())) && typeof it.image === 'string' && it.image.startsWith('mind-media://') && !/\.svg$/i.test(it.image);
 
 function applyAnalysis(it, a) {
   it.analyzed = 1; it.w = a.w; it.h = a.h; it.palette = a.palette; it.hash = a.hash;
@@ -331,7 +331,7 @@ function cleanOcr(text, conf) {
   return conf >= 55 && alnum >= 8 && alnum / t.length >= 0.5 ? t : '';
 }
 function applyOcr(it, r) {
-  it.ocrDone = true;
+  it.ocrDone = true; if (r && r.engine === 'paddle') it.ocrV = 2; // 2 = read with the newer engine; pictures read only by the old one are re-read once it is available
   if (!r || !r.ok) return;
   const text = cleanOcr(r.text, r.confidence); if (!text) return;
   it.ocr = text.slice(0, 6000);
@@ -358,7 +358,7 @@ async function detectQueue() {
       if (!ocrEnabled()) break;
       const next = db.items.find(needsOcr); if (!next) break;
       setStatus(`Reading text in images… ${db.items.filter(needsOcr).length} left`);
-      applyOcr(next, await window.mind.ocr(next.image).catch(() => null)); autoSection(next); persist(); if (++round % 5 === 0 && $('#overlay').hidden) render();
+      applyOcr(next, await (typeof smartOcr === 'function' ? smartOcr(next.image) : window.mind.ocr(next.image)).catch(() => null)); autoSection(next); persist(); if (++round % 5 === 0 && $('#overlay').hidden) render();
     }
   } finally { detecting = false; setStatus(''); if ($('#overlay').hidden) render(); }
 }

@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const cp = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const { Readable } = require('stream');
 
 const { Store } = require('./store');
 const { sanitizeData, sanitizeItem } = require('./sanitize');
@@ -122,12 +123,16 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'mind-local', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   { scheme: 'mind-model', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: 'mind-pdf', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: 'mind-ai', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 // The PDF reader (pdf.js) ships inside the app; this serves just its own files (code, fonts, character maps) to the window.
 const pdfjsDir = path.join(__dirname, 'renderer', 'vendor', 'pdfjs');
 const PDFJS_MIME = { '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf', '.icc': 'application/octet-stream' };
 // The people/object detection models ship inside the app; this serves just those files (nothing else) to the window.
 const modelDir = path.join(__dirname, 'renderer', 'vendor', 'human', 'models');
+// Smart search and text reading (CLIP, MiniLM, PaddleOCR) ship inside the app; this serves just those files to the window's background workers.
+const aiDir = path.join(__dirname, 'renderer', 'vendor', 'ai');
+const AI_MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.txt': 'text/plain', '.onnx': 'application/octet-stream', '.wasm': 'application/wasm' };
 // Local videos you choose are streamed through this scheme (with seeking), so thumbnails can be read from them.
 // Only files you picked or dropped are served, and only if they are real video files.
 const localVideos = new Map();
@@ -469,6 +474,14 @@ if (gotLock) app.whenReady().then(() => { // a second copy must not open the dat
     const file = path.join(modelDir, name);
     if (!fs.existsSync(file)) return new Response('not found', { status: 404 });
     return new Response(fs.readFileSync(file), { headers: { 'content-type': name.endsWith('.json') ? 'application/json' : 'application/octet-stream', 'access-control-allow-origin': '*', 'cache-control': 'max-age=31536000' } });
+  });
+  protocol.handle('mind-ai', (req) => {
+    const file = path.resolve(aiDir, decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, ''));
+    const type = AI_MIME[path.extname(file).toLowerCase()];
+    if (!type || !file.startsWith(aiDir + path.sep)) return new Response('forbidden', { status: 403 }); // nothing outside the model folder, and only known file types
+    let st; try { st = fs.statSync(file); } catch { return new Response('not found', { status: 404 }); }
+    if (!st.isFile()) return new Response('not found', { status: 404 });
+    return new Response(Readable.toWeb(fs.createReadStream(file)), { headers: { 'content-type': type, 'content-length': String(st.size), 'access-control-allow-origin': '*', 'cache-control': 'max-age=31536000' } }); // streamed: the biggest model is 85 MB
   });
   protocol.handle('mind-local', async (req) => {
     const file = localVideos.get(new URL(req.url).pathname.replace(/^\//, ''));

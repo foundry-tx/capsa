@@ -8,3 +8,7 @@ dist/
 # local tooling, not part of the app
 .claude/
 .specify/
+
+# large model files: fetched and checksum-verified by `npm run models` (scripts/fetch-models.js)
+renderer/vendor/ai/**/*.onnx
+renderer/vendor/ai/ort/*.wasm

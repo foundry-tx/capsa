@@ -17,8 +17,11 @@ branding or assets.
 - Save links (title, image, summary, reader view), images, notes and highlights
 - Automatic tags, summaries and dominant-color detection, all computed on your computer
 - Search by keyword, tag, type, site, date ("last month") and color. Results are ranked, related words are matched
-  ("dessert" finds a note about cake), "quoted phrases" work, and close matches appear when nothing fits exactly.
-  It uses built-in word relationships, so no model download is needed
+  ("dessert" finds a note about cake), "quoted phrases" work, and close matches appear when nothing fits exactly
+- **Smart search** (on by default, can be switched off in Settings): Capsa learns your pictures and notes in the background with
+  three open-source models that run on your computer, so you can find a photo by what is in it ("puppy" finds a dog photo, with
+  no tag needed), find a note by meaning ("teeth checkup" finds "dentist appointment"), and still find the right item when you
+  spell the word wrong ("pancackes", "dgo"). Words you type that really appear in an item always rank first
 - Related cards by shared topic, and automatic tags that include repeated two-word phrases
 - Your own note on any card, searchable and shown on the card
 - Archive: hide items without deleting them (also for a whole selection)
@@ -53,8 +56,11 @@ branding or assets.
 Detection runs on your computer; nothing is uploaded for it.
 
 - **Images:** type (screenshot, photo, illustration, logo, document), size and orientation, a five-colour palette with
-  colour names, near-duplicate finding, and offline text recognition (OCR, English) that makes text inside images
-  searchable and files code screenshots under Code and quote pictures under Ideas & quotes
+  colour names, near-duplicate finding, and offline text recognition (OCR) that makes text inside images searchable and files
+  code screenshots under Code and quote pictures under Ideas & quotes. Text is read with PaddleOCR (English, digits and Chinese;
+  good on photos, screenshots, signs and receipts), with Tesseract as a second opinion when little is found
+- **Smart search models:** CLIP (understands pictures and short phrases), MiniLM (understands sentences) and PaddleOCR (reads text).
+  They ship with the app and work offline; nothing is uploaded and nothing is downloaded when you use Capsa
 - **People, faces and objects:** finds whether and where people appear (counts and outline boxes only, nobody is
   identified, no face data is kept), plus books, laptops, food, animals, vehicles and about 70 other everyday things.
   Pictures are filed under People, Reading, Food, Nature & animals or Travel accordingly
@@ -99,8 +105,13 @@ Requires Node.js 22 or newer.
 
 ```bash
 npm install
+npm run models   # downloads the smart-search and text-reading models (about 190 MB), checks their checksums, and is needed once
 npm start
 ```
+
+`npm run models` is optional for development: without those files Capsa still runs, with smart search off and Tesseract reading text.
+The files come from Hugging Face (CLIP, MiniLM) and the npm registry via jsDelivr (PaddleOCR, ONNX Runtime), pinned to exact versions
+and verified by SHA-256, so a changed file at the source is refused. They are not stored in git.
 
 ## Build the app
 
@@ -182,8 +193,15 @@ This is an early alpha. The findings of the two test passes, and which of them a
 - **Links to your own network** (localhost, 192.168.x.x, a NAS, a router) are saved as plain links and are never fetched, so they have no title or thumbnail.
 - Automatic tags, section sorting and code detection are heuristics (rules of thumb) and sometimes wrong. Check them. Scripts written without
   spaces (Chinese, Japanese, Thai) are searchable but get no automatic tags, and sections and date words in search are English only.
-- Search is ranked keyword search with related words and tolerance for small typos. It ignores accents and capitals in any language.
-  It is not a language model and does not understand meaning.
+- **Smart search is a helper, not an oracle.** Without it, search is ranked keyword search with related words and tolerance for small
+  typos (it ignores accents and capitals in any language). With it, pictures and notes are also matched by meaning, but it can miss
+  things and can show a loosely related item; it only shows a match when one clearly stands out. CLIP understands English best, and
+  very bad misspellings (more than about two slips in a word) are not corrected. Learning a large library takes time (about 0.2 seconds
+  per picture, so roughly an hour for 20,000 pictures, in the background), uses a few hundred MB of memory while it works, and adds about
+  1 KB per item to your library, backups and sync file. The models are released when idle.
+- **Reading text in pictures** is much better than before but not perfect. It can drop or change characters in blurry, rotated or
+  tiny text (a blurred "$1,299.00" came out as "$1,99.00" in a test), loses indentation in code, and does not know accented letters
+  (é, ü) or other scripts; Tesseract is tried as a second opinion when little is found. Check numbers that matter.
 - The whole library is loaded into memory at start-up. It stays responsive at tens of thousands of items (measured at 20,000), but there is
   no database full-text index, so libraries of hundreds of thousands of items will be slow. Pictures are shown at full size, not as thumbnails.
 - Keyboard and screen-reader support are much better than they were but have not been checked with a real screen reader.
@@ -205,5 +223,5 @@ MIT. See [LICENSE](LICENSE).
 
 ## Third-party components
 
-Capsa bundles open-source software, including pdf.js, Human, jsQR, Tesseract.js, Electron and several fonts. The full
+Capsa bundles open-source software, including pdf.js, Human, jsQR, Tesseract.js, transformers.js, ONNX Runtime, the CLIP, MiniLM and PaddleOCR models, Electron and several fonts. The full
 list with license texts is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the [`licenses/`](licenses) folder.

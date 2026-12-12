@@ -106,7 +106,7 @@ async function processPdf(it) {
       let ocr = ''; const pages = Math.min(doc.numPages, PDF_OCR_PAGES);
       for (let n = 1; n <= pages; n++) {
         setStatus(`Reading scanned PDF… page ${n} of ${pages}`);
-        const r = await window.mind.ocrData((await renderPageTo(n === 1 ? p1 : await doc.getPage(n), 1600)).toDataURL('image/png')).catch(() => null);
+        const r = await (typeof smartOcrData === 'function' ? smartOcrData : window.mind.ocrData)((await renderPageTo(n === 1 ? p1 : await doc.getPage(n), 1600)).toDataURL('image/png')).catch(() => null);
         if (r && r.ok) { const t = cleanOcr(r.text, r.confidence); if (t) ocr += `${t}\n\n`; }
       }
       if (ocr) { text = ocr.trim(); pdf.ocr = pages; }

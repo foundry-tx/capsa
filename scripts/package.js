@@ -23,7 +23,7 @@ const root = path.join(__dirname, '..');
     dir: root, name: 'Capsa', platform: t.platform, arch, out: path.join(root, 'dist'), overwrite: true,
     icon: path.join(root, t.icon), appCopyright: 'Capsa', asar: true,
     // Kept out of the app: build output, tooling, the Mac/Windows-only icon files, the extension's signing key, git and editor folders.
-    ignore: [/^\/(dist|scripts|build\/icon[.](ico|icns)|[.]git|[.]github|[.]claude|[.]specify)(\/|$)/],
+    ignore: [/^\/(dist|tests|scripts|build\/icon[.](ico|icns)|[.]git|[.]github|[.]claude|[.]specify)(\/|$)/],
     appBundleId: 'app.capsa.desktop', appCategoryType: 'public.app-category.productivity',
   });
   for (const dir of out) {

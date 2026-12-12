@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('mind', {
   openPath: inv('path:open'),
   pathForFile: (f) => webUtils.getPathForFile(f),
   getStats: inv('stats:get'),
+  cleanupMedia: inv('media:cleanup'),
   importPick: inv('import:pick'),
   exportBackup: inv('backup:export'),
   importBackup: inv('backup:import'),

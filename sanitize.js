@@ -1,0 +1,134 @@
+// Strict validation for data that comes from outside the running app: sync folders, backup files, imports.
+// Every field is checked for type and size, bad items are repaired or dropped, and one broken item can never break the library.
+
+const MAX_ITEMS = 200000;
+const ID_RE = /^[^\s/\\\u0000-\u001f]{1,200}$/; // printable, no spaces or slashes
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+
+// Longest allowed text for each known field (anything else is capped at LIMIT_DEFAULT).
+const LIMITS = { text: 2e6, ocr: 3e5, pdfText: 3e6, article: 6e5, summary: 2e4, memo: 1e5, title: 2000, url: 4000, image: 45e6 };
+const LIMIT_DEFAULT = 4000;
+const STRING_FIELDS = ['title', 'text', 'url', 'image', 'summary', 'memo', 'ocr', 'pdfText', 'article', 'site', 'author', 'published', 'kind', 'section', 'imageKind', 'pdfKind', 'isbn', 'localPath'];
+const NUMBER_FIELDS = ['width', 'height', 'readMin', 'remindAt', 'unlockAt', 'seen', 'later', 'readDone']; // later / readDone are timestamps
+const BOOL_FIELDS = ['pinned', 'trashed', 'archived', 'opened'];
+const ARRAY_FIELDS = ['tags', 'manualTags', 'palette', 'textColors', 'people', 'objects', 'qr', 'faces', 'boxes'];
+
+const clampNum = (v, lo, hi) => (Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+const toNum = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+const smallJson = (v, max) => { try { return JSON.stringify(v).length <= max; } catch { return false; } };
+
+// A shallow, safe copy of a plain object: no prototype tricks, only small primitive or nested-small values.
+function plain(o, maxBytes = 50000) {
+  if (!isObj(o) || !smallJson(o, maxBytes)) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (BAD_KEYS.has(k)) continue;
+    if (v === null || ['string', 'number', 'boolean'].includes(typeof v) || Array.isArray(v) || isObj(v)) out[k] = v;
+  }
+  return out;
+}
+
+// Returns a repaired copy of one item, or null if it cannot be used at all.
+// opts.httpUrl(url) -> truthy when the url is a safe web link; opts.isLocalVideo(path); opts.remoteImages allows https images.
+function sanitizeItem(raw, opts = {}) {
+  if (!isObj(raw)) return null;
+  const id = raw.id;
+  if (typeof id !== 'string' || !ID_RE.test(id) || BAD_KEYS.has(id)) return null;
+  if (typeof raw.type !== 'string' || !/^[a-z][a-z0-9_-]{1,24}$/i.test(raw.type)) return null;
+
+  const it = {};
+  for (const [k, v] of Object.entries(raw)) if (!BAD_KEYS.has(k)) it[k] = v;
+
+  // times
+  const now = Date.now();
+  let created = clampNum(toNum(raw.created), 0, 4.1e12), updated = clampNum(toNum(raw.updated), 0, 4.1e12);
+  created = created ?? updated ?? now; updated = updated ?? created;
+  it.created = created; it.updated = updated;
+
+  // strings: wrong type is removed, over-long text is cut
+  for (const k of STRING_FIELDS) {
+    if (!(k in it)) continue;
+    if (typeof it[k] !== 'string') { delete it[k]; continue; }
+    const lim = LIMITS[k] || LIMIT_DEFAULT;
+    if (it[k].length > lim) { if (k === 'image' || k === 'url') delete it[k]; else it[k] = it[k].slice(0, lim); }
+  }
+  for (const k of NUMBER_FIELDS) if (k in it) { const n = toNum(it[k]); if (Number.isFinite(n)) it[k] = n; else delete it[k]; }
+  for (const k of BOOL_FIELDS) if (k in it) it[k] = !!it[k];
+
+  // arrays: always real arrays; tags are short strings
+  for (const k of ARRAY_FIELDS) if (k in it && !Array.isArray(it[k])) delete it[k];
+  for (const k of ['tags', 'manualTags']) {
+    if (Array.isArray(it[k])) it[k] = [...new Set(it[k].filter((t) => typeof t === 'string').map((t) => t.trim().slice(0, 80)).filter(Boolean))].slice(0, 200);
+  }
+  if (!Array.isArray(it.tags)) it.tags = [];
+  for (const k of ['people', 'objects', 'qr', 'faces', 'boxes', 'textColors']) if (Array.isArray(it[k]) && !smallJson(it[k], 100000)) delete it[k];
+  if (Array.isArray(it.palette)) it.palette = it.palette.filter((c) => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c)).slice(0, 12);
+  if (it.color != null && !(typeof it.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(it.color))) it.color = null;
+
+  // links and images: only safe schemes; a remote image (a tracking pixel in a shared file) is dropped unless allowed
+  if (it.url && !(opts.httpUrl ? opts.httpUrl(it.url) : /^https?:\/\//i.test(it.url))) delete it.url;
+  if (it.image) {
+    const local = /^mind-media:\/\/f\/[\w.-]+$/i.test(it.image) || /^data:image\/[\w+.-]+;base64,[A-Za-z0-9+/=]+$/i.test(it.image);
+    const remote = opts.remoteImages && /^https?:\/\//i.test(it.image);
+    if (!local && !remote) delete it.image;
+  }
+
+  // nested objects: plain, small, and only the safe parts we rely on
+  if ('pdf' in it) {
+    const p = plain(it.pdf, 5000);
+    if (p && typeof p.file === 'string' && /^mind-media:\/\/f\/[\w.-]+\.pdf$/i.test(p.file)) it.pdf = p; else delete it.pdf;
+  }
+  if ('video' in it) { const v = plain(it.video, 5000); if (v) { if (v.thumb && !(typeof v.thumb === 'string' && /^https?:\/\//i.test(v.thumb))) delete v.thumb; it.video = v; } else delete it.video; }
+  for (const k of ['detected']) if (k in it) { const v = plain(it[k], 50000); if (v) it[k] = v; else delete it[k]; }
+  if (it.localPath && !(typeof it.localPath === 'string' && opts.isLocalVideo && opts.isLocalVideo(it.localPath))) delete it.localPath;
+
+  // anything else we do not know about must be small and plain
+  const known = new Set([...STRING_FIELDS, ...NUMBER_FIELDS, ...BOOL_FIELDS, ...ARRAY_FIELDS, 'id', 'type', 'created', 'updated', 'pdf', 'video', 'detected']);
+  for (const k of Object.keys(it)) {
+    if (known.has(k)) continue;
+    const v = it[k];
+    if (v === null || typeof v === 'boolean' || typeof v === 'number' && Number.isFinite(v)) continue;
+    if (typeof v === 'string') { if (v.length > LIMIT_DEFAULT) it[k] = v.slice(0, LIMIT_DEFAULT); continue; }
+    if ((Array.isArray(v) || isObj(v)) && smallJson(v, 50000)) continue;
+    delete it[k];
+  }
+  return it;
+}
+
+// Whole library / sync file. Returns null when it is not a library at all.
+function sanitizeData(d, opts = {}) {
+  if (!isObj(d) || !Array.isArray(d.items)) return null;
+  const items = new Map();
+  for (const raw of d.items.slice(0, MAX_ITEMS)) {
+    const it = sanitizeItem(raw, opts);
+    if (!it) continue;
+    const have = items.get(it.id);
+    if (!have || it.updated >= have.updated) items.set(it.id, it); // a duplicate id keeps the newest copy
+  }
+  const out = { items: [...items.values()] };
+  if (Array.isArray(d.spaces)) {
+    out.spaces = d.spaces.slice(0, 500).filter((s) => isObj(s) && typeof s.id === 'string' && ID_RE.test(s.id) && !BAD_KEYS.has(s.id) && typeof s.name === 'string' && typeof s.rule === 'string')
+      .map((s) => ({ id: s.id, name: s.name.slice(0, 200), rule: s.rule.slice(0, 1000) }));
+  }
+  if (isObj(d.deleted)) {
+    out.deleted = {};
+    let n = 0;
+    for (const [k, v] of Object.entries(d.deleted)) {
+      if (n >= MAX_ITEMS) break;
+      const ts = toNum(v);
+      if (!BAD_KEYS.has(k) && ID_RE.test(k) && Number.isFinite(ts) && ts >= 0 && ts <= 4.1e12) { out.deleted[k] = ts; n++; }
+    }
+  }
+  if (d.theme === 'light' || d.theme === 'dark') out.theme = d.theme;
+  if (Array.isArray(d.sections) && smallJson(d.sections, 400000)) out.sections = d.sections.filter(isObj).slice(0, 300).map((s) => plain(s, 20000)).filter(Boolean);
+  return out;
+}
+
+// The light check applied to every save from the window: an item must have an id, a type and real timestamps.
+function saveable(it) {
+  return isObj(it) && typeof it.id === 'string' && it.id.length > 0 && it.id.length <= 200 && !BAD_KEYS.has(it.id) && typeof it.type === 'string' && it.type.length > 0
+    && Number.isFinite(it.created) && (it.updated === undefined || Number.isFinite(it.updated));
+}
+
+module.exports = { sanitizeItem, sanitizeData, saveable, plain };

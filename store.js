@@ -4,7 +4,12 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('fs');
 const path = require('path');
 
-const KEEP_BACKUPS = 14;
+const { saveable } = require('./sanitize');
+
+const KEEP_RECENT = 10;        // the newest snapshots are all kept...
+const KEEP_DAYS = 14;          // ...plus the newest one from each of the last two weeks
+const SNAPSHOT_EVERY = 3600e3; // at most one snapshot an hour, unless something is about to be deleted
+const SCHEMA_VERSION = 1;      // bump when the table layout changes, and add a step to migrate()
 
 class Store {
   constructor(dir, legacyJson, media) {
@@ -39,7 +44,7 @@ class Store {
     return moved;
   }
 
-  theme() { return this.db.prepare("SELECT value FROM meta WHERE key='theme'").get()?.value || 'light'; }
+  theme() { return this.db.prepare("SELECT value FROM meta WHERE key='theme'").get()?.value || ''; } // '' = never chosen: follow the system
 
   stats() {
     const byType = Object.fromEntries(this.db.prepare('SELECT type,COUNT(*) n FROM items GROUP BY type').all().map((r) => [r.type, r.n]));
@@ -63,9 +68,11 @@ class Store {
         CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY, name TEXT NOT NULL, rule TEXT NOT NULL, pos INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS deleted(id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);`);
+      this.migrate(db);
       return db;
     };
     try { return tryOpen(); } catch (err) {
+      if (err && err.code === 'NEWER_LAYOUT') throw err; // not damaged: just newer than this app. Never move it aside or replace it with a backup.
       // Damaged file: keep it for inspection, then restore the newest backup (if any).
       if (fs.existsSync(this.file)) fs.renameSync(this.file, `${this.file}.damaged-${Date.now()}`);
       for (const ext of ['-wal', '-shm']) try { fs.rmSync(this.file + ext, { force: true }); } catch {}
@@ -73,6 +80,14 @@ class Store {
       if (newest) fs.copyFileSync(path.join(this.backupDir, newest), this.file);
       return tryOpen();
     }
+  }
+
+  // Database layout version (PRAGMA user_version). A newer file than this app understands is refused, never silently damaged.
+  migrate(db) {
+    const v = db.prepare('PRAGMA user_version').get().user_version;
+    if (v > SCHEMA_VERSION) { db.close(); const e = new Error(`This library was made by a newer version of Capsa (layout ${v}). Update Capsa to open it.`); e.code = 'NEWER_LAYOUT'; throw e; }
+    // if (v < 2) { db.exec('ALTER TABLE ...'); }   <- future layout changes go here, one step per version
+    if (v < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
 
   migrateLegacy(legacyJson) {
@@ -86,10 +101,11 @@ class Store {
   }
 
   load() {
-    const items = this.db.prepare('SELECT data FROM items ORDER BY created DESC').all().map((r) => JSON.parse(r.data));
+    const items = [];
+    for (const r of this.db.prepare('SELECT data FROM items ORDER BY created DESC').all()) { try { items.push(JSON.parse(r.data)); } catch { /* one unreadable row must not hide the rest */ } }
     const spaces = this.db.prepare('SELECT id,name,rule FROM spaces ORDER BY pos').all().map((r) => ({ ...r }));
     const deleted = Object.fromEntries(this.db.prepare('SELECT id,ts FROM deleted').all().map((r) => [r.id, r.ts]));
-    const theme = this.db.prepare("SELECT value FROM meta WHERE key='theme'").get()?.value || 'light';
+    const theme = this.db.prepare("SELECT value FROM meta WHERE key='theme'").get()?.value || null;
     let sections = null;
     try { sections = JSON.parse(this.db.prepare("SELECT value FROM meta WHERE key='sections'").get()?.value || 'null'); } catch { /* fall back to defaults */ }
     return { items, spaces, deleted, theme, sections };
@@ -98,11 +114,13 @@ class Store {
   // Applies only what changed, atomically: either the whole change lands or none of it.
   write({ upsert = [], remove = [], spaces, deleted, theme, sections }) {
     const db = this.db;
+    if (remove.length >= 10) this.backup({ force: true }); // a copy of the library as it is right now, before a bulk delete
     db.exec('BEGIN IMMEDIATE');
     try {
       const up = db.prepare(`INSERT INTO items(id,type,created,updated,pinned,data) VALUES(?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET type=excluded.type, created=excluded.created, updated=excluded.updated, pinned=excluded.pinned, data=excluded.data`);
       for (const it of upsert) {
+        if (!saveable(it)) continue; // an item with no id or no real timestamps is never stored
         if (this.media && typeof it.image === 'string' && it.image.startsWith('data:')) it.image = this.media.putDataUrl(it.image) || it.image;
         up.run(it.id, it.type, it.created, it.updated || it.created, it.pinned ? 1 : 0, JSON.stringify(it));
       }
@@ -123,21 +141,52 @@ class Store {
     } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
 
-  backups() { return fs.readdirSync(this.backupDir).filter((f) => /^(mindspace|capsa)-.*\.db$/.test(f)).sort().reverse(); }
+  // Snapshot files, newest first (by time written, not by name).
+  backups() {
+    return fs.readdirSync(this.backupDir).filter((f) => /^(mindspace|capsa)-.*\.db$/.test(f))
+      .map((f) => { let t = 0; try { t = fs.statSync(path.join(this.backupDir, f)).mtimeMs; } catch { /* vanished */ } return { f, t }; })
+      .sort((x, y) => y.t - x.t || (x.f < y.f ? 1 : -1)).map((x) => x.f);
+  }
 
-  // One consistent snapshot per day (VACUUM INTO is safe while the app is running).
-  backup() {
+  // A consistent snapshot (VACUUM INTO is safe while the app runs). Each one gets its own file, so a bad change
+  // never overwrites the last good copy; a new one is made at most once an hour, or at once before a bulk delete.
+  backup({ force = false } = {}) {
     try {
-      const name = `${this.base}-${new Date().toISOString().slice(0, 10)}.db`;
-      const target = path.join(this.backupDir, name);
-      if (this.db.prepare('SELECT COUNT(*) n FROM items').get().n > 0) {
-        // Refresh today's snapshot (written aside, then swapped in, so a crash never leaves a half-written backup).
-        const tmp = target + '.tmp'; fs.rmSync(tmp, { force: true });
-        this.db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
-        fs.renameSync(tmp, target);
+      const count = this.db.prepare('SELECT COUNT(*) n FROM items').get().n;
+      if (count > 0) {
+        const newest = this.backups()[0];
+        const age = newest ? Date.now() - fs.statSync(path.join(this.backupDir, newest)).mtimeMs : Infinity;
+        if (force || age >= SNAPSHOT_EVERY) {
+          const stamp = new Date().toISOString().replace(/[-:.]/g, '').replace('T', '-').slice(0, 18); // 20261213-141530123 (milliseconds, so two snapshots never share a name)
+          let target = path.join(this.backupDir, `${this.base}-${stamp}.db`);
+          for (let n = 2; fs.existsSync(target); n++) target = path.join(this.backupDir, `${this.base}-${stamp}-${n}.db`);
+          const tmp = target + '.tmp';
+          fs.rmSync(tmp, { force: true });
+          this.db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`); // written aside, then swapped in, so a crash never leaves a half-written backup
+          fs.renameSync(tmp, target);
+        }
       }
-      this.backups().slice(KEEP_BACKUPS).forEach((f) => fs.rmSync(path.join(this.backupDir, f), { force: true }));
+      this.prune();
     } catch { /* a failed backup must never block the app */ }
+  }
+
+  prune() {
+    const all = this.backups(), keep = new Set(all.slice(0, KEEP_RECENT)), seenDay = new Set();
+    const cutoff = Date.now() - KEEP_DAYS * 864e5;
+    for (const f of all) {
+      let t = 0; try { t = fs.statSync(path.join(this.backupDir, f)).mtimeMs; } catch { continue; }
+      const day = new Date(t).toISOString().slice(0, 10);
+      if (t >= cutoff && !seenDay.has(day)) { seenDay.add(day); keep.add(f); }
+    }
+    all.filter((f) => !keep.has(f)).forEach((f) => fs.rmSync(path.join(this.backupDir, f), { force: true }));
+  }
+
+  // Names of every picture and PDF that some item refers to (including items in the Trash).
+  referencedMedia() {
+    const names = new Set();
+    const stmt = this.db.prepare('SELECT data FROM items');
+    for (const r of (typeof stmt.iterate === 'function' ? stmt.iterate() : stmt.all())) for (const m of r.data.matchAll(/mind-media:\/\/f\/([\w.-]+)/g)) names.add(m[1]);
+    return names;
   }
 
   close() { this.backup(); try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); this.db.close(); } catch {} }

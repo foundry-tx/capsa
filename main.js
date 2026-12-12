@@ -5,10 +5,12 @@ const path = require('path');
 const fs = require('fs');
 
 const { Store } = require('./store');
+const { sanitizeData, sanitizeItem } = require('./sanitize');
 const { Media, EXT, MIME } = require('./media');
 const { scan } = require('./importers');
 const ocr = require('./ocr');
 const { pathToFileURL, fileURLToPath } = require('url');
+const { meta, titleOf, readerText } = require('./html-meta');
 const { parseLd, parseVideo, parsePrice, parseAuthorDate, readingMinutes, videoFromUrl, VIDEO_FILE } = require('./detect-web');
 
 // The app used to be called Mindspace. If settings from that version exist (sync folder, encrypted AI key), keep using them
@@ -88,20 +90,8 @@ const readCapped = async (res, max, truncate = false) => { // reads a download, 
 const FETCH_MS = 25000;
 const UA = { 'user-agent': 'Mozilla/5.0 Capsa/1.0' };
 // Data arriving from a sync folder or a backup file is checked before the app trusts it.
-const SAFE_IMAGE = /^(mind-media:\/\/f\/[\w.-]+|data:image\/[\w+.-]+;base64,|https?:\/\/)/i;
-function cleanData(d) {
-  if (!d || typeof d !== 'object' || !Array.isArray(d.items)) return null;
-  d.items = d.items.filter((i) => i && typeof i === 'object' && typeof i.id === 'string' && typeof i.type === 'string').map((i) => {
-    if (i.url && !httpUrl(i.url)) delete i.url;
-    if (i.image && !(typeof i.image === 'string' && SAFE_IMAGE.test(i.image))) delete i.image;
-    if (i.pdf && !(i.pdf.file && /^mind-media:\/\/f\/[\w.-]+\.pdf$/i.test(String(i.pdf.file)))) delete i.pdf;
-    if (i.localPath && !isLocalVideo(i.localPath)) delete i.localPath;
-    if (i.color && !/^#[0-9a-f]{3,8}$/i.test(String(i.color))) i.color = null;
-    if (Array.isArray(i.palette)) i.palette = i.palette.filter((c) => /^#[0-9a-f]{3,8}$/i.test(String(c)));
-    return i;
-  });
-  if (d.spaces && !Array.isArray(d.spaces)) delete d.spaces;
-  return d;
+function cleanData(d) { // data from a sync folder or a backup file: every field is checked before it is trusted
+  return sanitizeData(d, { httpUrl, isLocalVideo, remoteImages: false });
 }
 const readJsonFile = (f, max = 1e9) => { if (fs.statSync(f).size > max) throw new Error('file too large'); return JSON.parse(fs.readFileSync(f, 'utf8')); };
 
@@ -137,7 +127,7 @@ const dbFile = () => (store ? store.file : path.join(dataDir(), 'capsa.db'));
 // Window controls and background follow the saved theme from the very first frame (no light flash in dark mode).
 const themeColors = (dark) => (dark ? { color: '#111214', symbolColor: '#f3f3f4' } : { color: '#F9FAFC', symbolColor: '#000000' });
 function createWindow() {
-  let dark = false; try { dark = store.theme() === 'dark'; } catch { /* first run */ }
+  let dark = nativeTheme.shouldUseDarkColors; try { const t = store.theme(); if (t) dark = t === 'dark'; } catch { /* first run: follow the system */ }
   const win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 760, minHeight: 520,
     backgroundColor: dark ? '#111214' : '#F9FAFC', title: 'Capsa', autoHideMenuBar: true,
@@ -150,7 +140,11 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
-ipcMain.handle('db:load', () => store.load());
+ipcMain.handle('db:load', () => { // repair anything damaged on the way in, so one bad item can never blank the library
+  const d = store.load();
+  d.items = d.items.map((i) => sanitizeItem(i, { httpUrl, isLocalVideo, remoteImages: true })).filter(Boolean);
+  return d;
+});
 ipcMain.handle('db:save', (_e, change) => { store.write(change); return true; });
 ipcMain.on('db:saveSync', (e, change) => { try { store.write(change); e.returnValue = true; } catch { e.returnValue = false; } });
 ipcMain.handle('db:reveal', () => { shell.showItemInFolder(dbFile()); return true; });
@@ -160,16 +154,6 @@ ipcMain.handle('theme:set', (_e, mode) => {
   try { if (!IS_MAC) mainWin()?.setTitleBarOverlay({ ...themeColors(mode === 'dark'), height: 40 }); } catch { /* overlay not available on this platform */ }
   return true;
 });
-
-const meta = (html, ...names) => {
-  for (const n of names) {
-    const re = new RegExp(`<meta[^>]+(?:property|name)=["']${n}["'][^>]*content=["']([^"']*)["']|<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${n}["']`, 'i');
-    const m = html.match(re);
-    if (m) return decode(m[1] || m[2]);
-  }
-  return '';
-};
-const decode = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
 
 // Keep a permanent local copy of a link's thumbnail so it never rots when the website changes.
 async function cacheImage(url) {
@@ -204,21 +188,17 @@ ipcMain.handle('web:fetch', async (_e, url) => {
         fileKind, pdfFile, pdfSize, video: fileKind === 'video' ? { provider: 'Video file', id: name, duration: null } : null };
     }
     const html = (await readCapped(res, 2_000_000, true)).toString('utf8');
-    const title = meta(html, 'og:title', 'twitter:title') || decode((html.match(/<title[^>]*>([^<]*)/i) || [])[1] || '').trim();
+    const title = meta(html, 'og:title', 'twitter:title') || titleOf(html);
     let image = meta(html, 'og:image', 'twitter:image');
     if (image) { try { image = new URL(image, url).href; } catch {} }
     if (image) image = await cacheImage(image);
     const description = meta(html, 'og:description', 'description', 'twitter:description');
     const type = meta(html, 'og:type');
     const site = meta(html, 'og:site_name') || new URL(url).hostname.replace(/^www\./, '');
-    const body = (html.match(/<article[\s\S]*?<\/article>/i) || [html.match(/<main[\s\S]*?<\/main>/i)?.[0] || html])[0]
-      .replace(/<(script|style|nav|header|footer|aside|form|noscript|svg|iframe)[\s\S]*?<\/\1>/gi, '');
-    const paras = [...body.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)]
-      .map((m) => decode(m[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim())
-      .filter((p) => p.length > 60);
-    const price = /product/i.test(type) || /"price"|product:price/i.test(html);
+    const articleText = readerText(html); // one linear pass, capped, so a broken page can never freeze the app
+    const price = /product/i.test(type) || html.includes('"price"') || html.includes('product:price');
     // Detectors: video (provider, length, channel), price, author, reading time, recipe/book hints
-    const ld = parseLd(html), article = paras.slice(0, 80).join('\n\n'), video = parseVideo(html, url, ld);
+    const ld = parseLd(html), article = articleText, video = parseVideo(html, url, ld);
     if (video && !image && video.thumb) image = await cacheImage(video.thumb);
     if (video && !image && video.provider === 'YouTube' && video.id) image = await cacheImage(`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`);
     return { ok: true, title, image, description, site, type, article, product: !!price || !!ld.product, video, price: parsePrice(html, ld),
@@ -283,6 +263,14 @@ ipcMain.handle('backup:export', async (_e, data) => {
   if (r.canceled) return false;
   const full = { ...data, items: (data.items || []).map((i) => (i.image ? { ...i, image: media.toDataUrl(i.image) } : i)) }; // self-contained backup
   fs.writeFileSync(r.filePath, JSON.stringify(full)); return true;
+});
+// Pictures and PDFs that no item refers to any more (and are at least a week old). Counting is free; removing needs the user's yes.
+ipcMain.handle('media:cleanup', async (_e, mode) => {
+  const list = media.unused(store.referencedMedia(), 7), bytes = list.reduce((a, f) => a + f.size, 0);
+  if (mode !== 'remove') return { files: list.length, bytes };
+  const r = await dialog.showMessageBox(mainWin() || undefined, { type: 'warning', buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1,
+    message: `Remove ${list.length} unused file${list.length === 1 ? '' : 's'}?`, detail: 'These pictures and PDFs are not used by any item, including items in the Trash. This cannot be undone.' });
+  return r.response === 0 ? media.remove(list) : { files: 0, bytes: 0, cancelled: true };
 });
 ipcMain.handle('media:put', (_e, dataUrl) => media.putDataUrl(dataUrl));
 // Text recognition runs here, in the background, on a file Capsa itself stored. Nothing leaves the computer.
@@ -443,8 +431,9 @@ if (gotLock) app.whenReady().then(() => { // a second copy must not open the dat
     const out = new Headers(r.headers); out.set('access-control-allow-origin', '*');
     return new Response(r.body, { status: r.status, headers: out });
   });
-  store = new Store(dataDir(), path.join(app.getPath('userData'), 'mind.json'), media);
-  setInterval(() => store.backup(), 6 * 3600 * 1000);
+  try { store = new Store(dataDir(), path.join(app.getPath('userData'), 'mind.json'), media); }
+  catch (e) { dialog.showErrorBox('Capsa cannot open this library', String(e.message || e)); app.exit(1); return; } // e.g. a library made by a newer version: left untouched
+  setInterval(() => store.backup(), 3600e3); // snapshots are limited to one an hour, so this only acts when you have been working
   createWindow(); startServices();
 });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); store?.close(); ocr.stop(); });

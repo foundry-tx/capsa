@@ -29,7 +29,7 @@ branding or assets.
 - Sort (newest, oldest, A to Z, recently opened) and small, medium or large cards
 - Smart Collections that auto-collect items by rule
 - Pinned items, Rediscover (resurfaces old items), Moodboards
-- `[[wiki links]]` with backlinks, a Markdown preview (headings, lists, checkboxes, quotes, bold, italic, code), related items
+- `[[wiki links]]` with backlinks, a Markdown preview (headings, bullet and numbered lists, checkboxes, quotes, code blocks, tables, links, bold, italic, strikethrough), related items
 - Trash with 30-day restore, multi-select bulk actions, command palette (`Ctrl+K`)
 - Sync between your devices through a folder you choose (OneDrive, Dropbox, ...)
 - Optional AI summaries and tags with your own Anthropic API key (key stored encrypted). See [Your data](#your-data)
@@ -166,13 +166,24 @@ independently audited, and no software can promise to be unhackable. Please repo
 
 ## Known limitations
 
-This is an early alpha. Findings from a test pass are written up in [TEST_REPORT.md](TEST_REPORT.md), including bugs
-that are still open. The main ones:
+This is an early alpha. The findings of a test pass, and which of them are fixed, are in [TEST_REPORT.md](TEST_REPORT.md). What is still true:
 
-- Search does not look inside the full text of saved web pages, only titles, tags, notes, summaries and similar fields.
-- Words like "may", "march" and "today" in a search are read as dates.
-- Automatic tags, section sorting and code detection are heuristics and sometimes wrong.
-- Keyboard-only use and screen-reader support are incomplete.
+- Automatic tags, section sorting and code detection are heuristics (rules of thumb) and sometimes wrong. Check them.
+- Search is ranked keyword search with related words and tolerance for small typos. It is not a language model and does not understand meaning.
+- The whole library is loaded into memory at start-up. It stays responsive at tens of thousands of items, but there is a one-time pause of about a second the first time the search index is built.
+- Search does not use a database full-text index, so very large libraries (hundreds of thousands of items) will be slow.
+- Keyboard and screen-reader support are much better than they were but have not been checked with a real screen reader.
+- Only the Windows, Linux and Mac desktop builds are planned. The apps are unsigned.
+
+## Tests
+
+```bash
+npm test
+```
+
+Runs the automated checks (about 60): the web-page reader against hostile pages, data validation, backups and recovery,
+importers, search date words, reminders, Markdown and the code detector. They run on Node's built-in test runner and
+need nothing installed.
 
 ## License
 

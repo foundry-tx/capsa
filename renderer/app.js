@@ -8,7 +8,7 @@ const el = (t, props = {}, ...kids) => {
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const STOP = new Set('the a an and or of to in on for with is are was be it this that as at by from you your we our not but have has can will just more about into than then they their its'.split(' '));
 
-let db = { items: [], spaces: [], deleted: {}, theme: 'light', sections: null };
+let db = { items: [], spaces: [], deleted: {}, theme: null, sections: null };
 let settings = {};
 let graphRaf = 0;
 let moreObs = null;
@@ -40,6 +40,14 @@ const toast = (msg) => { const t = $('#toast'); t.textContent = msg; t.hidden = 
 function removeItem(it) { db.items = db.items.filter((x) => x !== it); db.deleted[it.id] = Date.now(); snap.delete(it.id); dirty.delete(it.id); gone.add(it.id); persist(); }
 
 /* ---------- sync across devices via a user-chosen folder ---------- */
+// A second line of defence in the window: whatever arrives, every item has the basic shapes the rest of the code relies on.
+function normalizeItem(it) {
+  if (!Array.isArray(it.tags)) it.tags = [];
+  if (it.manualTags != null && !Array.isArray(it.manualTags)) delete it.manualTags;
+  for (const k of ['title', 'text', 'summary', 'memo', 'ocr', 'pdfText', 'article', 'site', 'url', 'author']) if (it[k] != null && typeof it[k] !== 'string') delete it[k];
+  if (!Number.isFinite(it.created)) it.created = Number.isFinite(it.updated) ? it.updated : Date.now();
+  return it;
+}
 function mergeRemote(r) {
   let ch = false; db.deleted ||= {};
   for (const [id, ts] of Object.entries(r.deleted || {})) if ((db.deleted[id] || 0) < ts) { db.deleted[id] = ts; ch = true; }
@@ -47,6 +55,7 @@ function mergeRemote(r) {
   for (const ri of r.items || []) {
     const t = db.deleted[ri.id]; if (t && t >= (ri.updated || 0)) continue;
     const li = local.get(ri.id);
+    normalizeItem(ri);
     if (!li) { db.items.push(ri); snap.set(ri.id, sigOf(ri)); dirty.add(ri.id); ch = true; }
     else if ((ri.updated || 0) > (li.updated || 0)) { db.items[db.items.indexOf(li)] = ri; snap.set(ri.id, sigOf(ri)); dirty.add(ri.id); ch = true; }
   }
@@ -130,7 +139,7 @@ async function saveUrl(url) {
     item.title = m.title || url; item.text = m.description || ''; item.image = m.image; item.site = m.site; item.article = m.article;
     const blob = `${m.title} ${m.description} ${m.article}`;
     item.summary = summarize(m.article || m.description);
-    item.tags = [...new Set([m.product ? 'product' : m.article?.length > 1500 ? 'article' : 'link', m.site?.split('.')[0], ...keywords(blob, 4)].filter(Boolean))];
+    item.tags = [...new Set([m.product ? 'product' : m.article?.length > 1500 ? 'article' : 'link', m.site?.split('.')[0], ...keywords(blob, 4, m.title)].filter(Boolean))];
     if (m.product) item.kind = 'product';
     else if (/book/i.test(m.type)) item.kind = 'book';
     else if (/video/i.test(m.type) || /youtube\.com|youtu\.be|vimeo\.com/i.test(url)) item.kind = 'video';
@@ -160,15 +169,20 @@ function saveHighlight(src, text) {
   saveNote(text, '', 'quote', { url: src.url, site: src.site || src.title }); render(); toast('Highlight saved');
 }
 function retag(it) {
-  if (it.type === 'note' || it.type === 'quote' || it.type === 'capsule') it.tags = [...new Set([it.type, ...(it.manualTags || []), ...keywords(`${it.title} ${it.text}`, 3)])];
+  if (it.type === 'note' || it.type === 'quote' || it.type === 'capsule') it.tags = [...new Set([it.type, ...(it.manualTags || []), ...keywords(`${it.title} ${it.text}`, 3, it.title)])];
 }
 
 /* ---------- queries: keyword, tag, type, brand, date, color ---------- */
 function dateRange(q) {
   const now = new Date(), day = 864e5, d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const wk = d0 - ((now.getDay() + 6) % 7) * day, y = now.getFullYear(), mo = now.getMonth();
-  let range = null, rest = q;
-  const take = (re, fn) => { const x = rest.match(re); if (x) { range = fn(x); rest = rest.replace(re, ' '); } };
+  let range = null;
+  // Words inside "quotes" are never read as dates: "march of the penguins" or "today i learned" search for exactly that.
+  const quoted = [];
+  let rest = String(q).replace(/"[^"]*"/g, (m) => `\u0001${quoted.push(m) - 1}\u0001`);
+  const take = (re, fn) => { const x = rest.match(re); if (x) { const r = fn(x); if (r) { range = r; rest = rest.replace(re, ' '); } } };
+  const monthRange = (m, yy) => [new Date(yy, m, 1).getTime(), new Date(yy, m + 1, 1).getTime()];
+  const MON = MONTHS.join('|');
   take(/\btoday\b/i, () => [d0, d0 + day]);
   take(/\byesterday\b/i, () => [d0 - day, d0]);
   take(/\bthis week\b/i, () => [wk, Infinity]);
@@ -177,11 +191,13 @@ function dateRange(q) {
   take(/\blast month\b/i, () => [new Date(y, mo - 1, 1).getTime(), new Date(y, mo, 1).getTime()]);
   take(/\bthis year\b/i, () => [new Date(y, 0, 1).getTime(), Infinity]);
   take(/\blast year\b/i, () => [new Date(y - 1, 0, 1).getTime(), new Date(y, 0, 1).getTime()]);
-  take(/\b(20\d\d)\b/, (x) => [new Date(+x[1], 0, 1).getTime(), new Date(+x[1] + 1, 0, 1).getTime()]);
-  take(new RegExp(`\\b(${MONTHS.join('|')})\\b`, 'i'), (x) => {
-    const m = MONTHS.indexOf(x[1].toLowerCase()), yy = new Date(y, m, 1) > now ? y - 1 : y;
-    return [new Date(yy, m, 1).getTime(), new Date(yy, m + 1, 1).getTime()];
-  });
+  // "march 2024" is a month of a year; "in march", "during may", "last october" name a month. A bare "march" or "may" inside other words is just a word.
+  take(new RegExp(`\\b(${MON})\\s+((?:19[89]|20[0-9])\\d)\\b`, 'i'), (x) => (+x[2] <= y + 1 ? monthRange(MONTHS.indexOf(x[1].toLowerCase()), +x[2]) : null));
+  take(/\b(19[89]\d|20\d\d)\b/, (x) => (+x[1] <= y + 1 ? [new Date(+x[1], 0, 1).getTime(), new Date(+x[1] + 1, 0, 1).getTime()] : null)); // "2048" is a number, not a year
+  const monthWord = (x) => { const m = MONTHS.indexOf(x.toLowerCase()), yy = new Date(y, m, 1) > now ? y - 1 : y; return monthRange(m, yy); };
+  take(new RegExp(`\\b(?:in|during|from|since|until|of|on|last|this)\\s+(${MON})\\b`, 'i'), (x) => monthWord(x[1]));
+  if (!range && new RegExp(`^\\s*(${MON})\\s*$`, 'i').test(rest)) take(new RegExp(`\\b(${MON})\\b`, 'i'), (x) => monthWord(x[1])); // the month on its own
+  rest = rest.replace(/\u0001(\d+)\u0001/g, (_, n) => quoted[+n]);
   return { rest, range };
 }
 function matches(it, q) {
@@ -238,19 +254,41 @@ function relatedEl(it) {
 /* ---------- markdown preview (HTML-escaped first, so notes can never inject markup) ---------- */
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function mdToHtml(src) {
-  const inline = (s) => s.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<i>$2</i>').replace(/\[\[(.+?)\]\]/g, '<a data-note="$1">$1</a>')
-    .replace(/(^|[\s(])((?:https?:\/\/|www\.)[^\s<)]+)/g, (_m, pre, u) => { const t = u.match(/[.,;:!?]+$/)?.[0] || '', link = u.slice(0, u.length - t.length); return `${pre}<a data-url="${/^www\./i.test(link) ? 'https://' : ''}${link}">${link}</a>${t}`; });
-  let out = '', list = false; const close = () => { if (list) { out += '</ul>'; list = false; } };
-  for (const [li, raw] of esc(src).split('\n').entries()) {
-    let m;
+  const inline = (text) => {
+    const codes = [];
+    let s = text.replace(/`([^`]+)`/g, (_m, c) => `\u0002${codes.push(`<code>${c}</code>`) - 1}\u0002`); // code is set aside so nothing inside it is formatted
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, t, u) => `<a data-url="${u}">${t}</a>`) // [text](https://...) only for web links
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/~~(.+?)~~/g, '<s>$1</s>')
+      .replace(/(^|[^*])\*(?![\s*])([^*]+?)\*/g, '$1<i>$2</i>').replace(/\[\[(.+?)\]\]/g, '<a data-note="$1">$1</a>')
+      .replace(/(^|[\s(])((?:https?:\/\/|www\.)[^\s<)]+)/g, (_m, pre, u) => { const t = u.match(/[.,;:!?]+$/)?.[0] || '', link = u.slice(0, u.length - t.length); return `${pre}<a data-url="${/^www\./i.test(link) ? 'https://' : ''}${link}">${link}</a>${t}`; });
+    return s.replace(/\u0002(\d+)\u0002/g, (_m, i) => codes[+i]);
+  };
+  const lines = esc(src).split('\n'), cells = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  let out = '', list = '', fence = null;
+  const close = () => { if (list) { out += `</${list}>`; list = ''; } };
+  const open = (kind) => { if (list !== kind) { close(); out += `<${kind}>`; list = kind; } };
+  for (let li = 0; li < lines.length; li++) {
+    const raw = lines[li]; let m;
+    if (fence !== null) { // inside a ``` block: shown exactly as written
+      if (/^\s*```/.test(raw)) { out += `<pre><code>${fence.join('\n')}</code></pre>`; fence = null; } else fence.push(raw);
+      continue;
+    }
+    if (/^\s*```/.test(raw)) { close(); fence = []; continue; }
     if ((m = raw.match(/^(#{1,3}) (.*)/))) { close(); out += `<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`; }
-    else if ((m = raw.match(/^[-*] \[( |x|X)\] (.*)/))) { if (!list) { out += '<ul>'; list = true; } out += `<li class="task"><input type="checkbox" data-line="${li}"${m[1] === ' ' ? '' : ' checked'}> ${inline(m[2])}</li>`; }
-    else if ((m = raw.match(/^[-*] (.*)/))) { if (!list) { out += '<ul>'; list = true; } out += `<li>${inline(m[1])}</li>`; }
+    else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(raw)) { close(); out += '<hr>'; }
+    else if (/^\s*\|.*\|\s*$/.test(raw) && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[li + 1] || '')) { // a table: header row, separator row, body rows
+      close(); const head = cells(raw); li += 2; let body = '';
+      for (; li < lines.length && /^\s*\|.*\|\s*$/.test(lines[li]); li++) body += `<tr>${cells(lines[li]).map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`;
+      li--; out += `<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+    }
+    else if ((m = raw.match(/^[-*] \[( |x|X)\] (.*)/))) { open('ul'); out += `<li class="task"><input type="checkbox" data-line="${li}"${m[1] === ' ' ? '' : ' checked'}> ${inline(m[2])}</li>`; }
+    else if ((m = raw.match(/^[-*] (.*)/))) { open('ul'); out += `<li>${inline(m[1])}</li>`; }
+    else if ((m = raw.match(/^(\d{1,9})[.)] (.*)/))) { if (list !== 'ol') { close(); out += `<ol start="${m[1]}">`; list = 'ol'; } out += `<li>${inline(m[2])}</li>`; }
     else if ((m = raw.match(/^&gt; ?(.*)/))) { close(); out += `<blockquote>${inline(m[1])}</blockquote>`; }
     else if (!raw.trim()) close();
     else { close(); out += `<p>${inline(raw)}</p>`; }
   }
+  if (fence !== null) out += `<pre><code>${fence.join('\n')}</code></pre>`; // a block left open at the end of the note
   close(); return out;
 }
 
@@ -339,6 +377,8 @@ function openPalette() {
 }
 
 /* ---------- rendering ---------- */
+// Card previews show checklists as boxes instead of raw "- [ ]" markup.
+const previewText = (t) => String(t).replace(/^(\s*)[-*] \[ \]/gm, '$1\u2610').replace(/^(\s*)[-*] \[[xX]\]/gm, '$1\u2611');
 function cardEl(it) {
   if (isSealed(it)) return sealedCardEl(it);
   const c = el('div', { className: `card ${it.type}${it.pinned ? ' pinned' : ''}` });
@@ -348,7 +388,7 @@ function cardEl(it) {
   if (sectionOf(it) !== 'inbox') pad.append(secChipEl(it));
   if (it.type !== 'image' && it.type !== 'quote' && it.title) pad.append(el('h3', {}, it.title));
   const body = it.type === 'note' || it.type === 'quote' ? it.text : it.summary || it.text;
-  if (body) pad.append(codeBlockEl(it) || el('p', {}, body));
+  if (body) pad.append(codeBlockEl(it) || el('p', {}, previewText(body)));
   const src = [it.site || (it.url && new URL(it.url).hostname), it.kind].filter(Boolean).join(' · ');
   if (src) pad.append(el('div', { className: 'src' }, src));
   const dc = detectChipsEl(it); if (dc) pad.append(dc);
@@ -525,10 +565,11 @@ async function openSettings() {
       el('div', { className: 'row' }, el('label', { className: 'row' }, objBox, ' Find people, faces and objects in images (counts only, nobody is identified)'),
         el('label', { className: 'row' }, ocrBox, ' Read text inside images (uses some CPU in the background)'), btn('Re-scan everything', () => { closeModal(); rescanAll(); }))),
     sec('Quick save',el('p', { className: 'meta' }, 'Press Ctrl/⌘ + Shift + M anywhere to save whatever is on your clipboard (text, link or image).')),
-    sec('Your data', el('p', { className: 'meta' }, `Everything is stored on this computer with no limit on how much you save except your free disk space. Right now: ${statText}. Database: ${settings.dbPath}. A daily backup is kept in the "backups" folder next to it (last 14 days).`),
+    sec('Your data', el('p', { className: 'meta' }, `Everything is stored on this computer with no limit on how much you save except your free disk space. Right now: ${statText}. Database: ${settings.dbPath}. Backups are kept in the "backups" folder next to it: a new one at least every hour while you work, and one just before any large delete.`),
       el('div', { className: 'row' }, btn('Show in folder', () => window.mind.revealDb()),
         btn('Import…', () => { closeModal(); runImport('files'); }), btn('Import a folder…', () => { closeModal(); runImport('folder'); }),
-        btn('Remove duplicate links', () => { const n = cleanDuplicates(); closeModal(); toast(n ? `${n} duplicate${n === 1 ? '' : 's'} moved to Trash` : 'No duplicates found'); }))),
+        btn('Remove duplicate links', () => { const n = cleanDuplicates(); closeModal(); toast(n ? `${n} duplicate${n === 1 ? '' : 's'} moved to Trash` : 'No duplicates found'); }),
+        btn('Free up space', async () => { const c = await window.mind.cleanupMedia('count'); if (!c.files) return toast('No unused pictures or PDFs'); const r = await window.mind.cleanupMedia('remove'); if (!r.cancelled) toast(`Removed ${r.files} unused file${r.files === 1 ? '' : 's'} (${fmtBytes(r.bytes)})`); }))),
     sec('Backup', el('div', { className: 'row' },
       btn('Export…', async () => { if (await window.mind.exportBackup(db)) toast('Backup saved'); }),
       btn('Import…', async () => { const d = await window.mind.importBackup(); if (d && mergeRemote(d)) { persist(); closeModal(); toast('Imported'); } else toast('Nothing to import'); }))),
@@ -584,14 +625,17 @@ $('#trashBtn').onclick = () => { state = { ...state, view: state.view === 'trash
 document.querySelectorAll('#nav button').forEach((b) => (b.onclick = () => { state = { ...state, view: b.dataset.view, tag: null, space: null, type: null, select: null, section: null, color: b.dataset.view === 'moodboard' ? state.color : state.color }; render(); }));
 function syncSwatches() { document.querySelectorAll('#swatches i').forEach((s) => s.classList.toggle('on', s.dataset.c === state.color)); }
 PALETTE.forEach((c) => { const i = el('i', { style: `background:${c}`, title: 'Search by color', onclick() { state.color = state.color === c ? null : c; syncSwatches(); render(); } }); i.dataset.c = c; $('#swatches').append(i); });
-function applyTheme() { document.documentElement.dataset.theme = db.theme; window.mind.setTheme(db.theme); }
-$('#themeBtn').onclick = () => { db.theme = db.theme === 'dark' ? 'light' : 'dark'; applyTheme(); persist(); };
+// Until you pick a theme yourself, the app follows the operating system's light or dark setting.
+const themeMode = () => db.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+function applyTheme() { document.documentElement.dataset.theme = themeMode(); window.mind.setTheme(themeMode()); }
+$('#themeBtn').onclick = () => { db.theme = themeMode() === 'dark' ? 'light' : 'dark'; applyTheme(); persist(); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!db.theme) applyTheme(); });
 
 (async () => {
   // Start only once every script has been defined; the database can answer before later scripts finish loading.
   if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r));
   const saved = await window.mind.load(); if (saved) db = { ...db, ...saved, deleted: saved.deleted || {} };
-  db.items.forEach((it) => { if (!it.updated) it.updated = it.created; snap.set(it.id, sigOf(it)); });
+  db.items.forEach((it) => { normalizeItem(it); if (!it.updated) it.updated = it.created; snap.set(it.id, sigOf(it)); });
   settings = await window.mind.getSettings();
   const cutoff = Date.now() - 30 * 864e5; // empty items that sat in Trash for 30 days
   db.items.filter((i) => i.trashed && i.trashed < cutoff).forEach(removeItem);

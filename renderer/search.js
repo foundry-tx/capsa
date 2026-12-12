@@ -59,17 +59,17 @@ function _docOf(it) {
   const tf = new Map(); let len = 0;
   const add = (text, wt) => _tok(text).forEach((w) => { const s = _stem(w); tf.set(s, (tf.get(s) || 0) + wt); len += wt; });
   add(it.title, 4); add((it.tags || []).join(' '), 3); add(`${it.site || ''} ${it.author || ''} ${it.kind || ''} ${it.type} ${it.imageKind || ''} ${it.video ? it.video.provider : ''}`, 2);
-  add(it.summary, 2); add(it.memo, 2); add(isSealed(it) ? '' : it.text, 1); add(it.ocr, 1); add(String(it.pdfText || '').slice(0, 30000), 0.5); add(it.url, 0.5);
+  add(it.summary, 2); add(it.memo, 2); add(isSealed(it) ? '' : it.text, 1); add(it.ocr, 1); add(String(it.pdfText || '').slice(0, 30000), 0.5); add(String(it.article || '').slice(0, 30000), 0.5); add(it.url, 0.5);
   try { add(sectionById(sectionOf(it)).name, 2); } catch { /* sections not ready */ }
   const topics = new Set(); tf.forEach((_, s) => (CONCEPT_OF.get(s) || []).forEach((g) => topics.add(g)));
   topics.forEach((g) => tf.set(`§${g}`, 6)); // items about the same topic group count as similar even with no word in common
   return { tf, len: Math.max(len, 1) };
 }
 const _docCache = new Map(); // id -> { sig, doc }: an edit re-reads only that item, not the whole library
-const _sig = (i) => `${i.updated || i.created || 0}|${(i.tags || []).length}|${(i.title || '').length}|${(i.text || '').length}|${i.section || ''}|${(i.ocr || '').length}|${(i.pdfText || '').length}|${(i.summary || '').length}|${(i.memo || '').length}`;
+const _sig = (i) => `${i.updated || i.created || 0}|${(i.tags || []).length}|${(i.title || '').length}|${(i.text || '').length}|${i.section || ''}|${(i.ocr || '').length}|${(i.pdfText || '').length}|${(i.article || '').length}|${(i.summary || '').length}|${(i.memo || '').length}`;
 function _index() {
   const items = db.items.filter((i) => !i.trashed);
-  const key = items.length + ':' + items.reduce((a, i) => a + (i.updated || i.created || 0) + (i.tags || []).length + (i.section ? 1 : 0) + (i.title || '').length + (i.text || '').length + (i.memo || '').length, 0);
+  const key = items.length + ':' + items.reduce((a, i) => a + (i.updated || i.created || 0) + (i.tags || []).length + (i.section ? 1 : 0) + (i.title || '').length + (i.text || '').length + (i.memo || '').length + (i.article || '').length, 0);
   if (key === _idx.key) return _idx;
   const docs = new Map(), df = new Map(); let total = 0;
   items.forEach((it) => {
@@ -86,11 +86,38 @@ function _index() {
 const _warm = () => { try { _index(); } catch { /* library not loaded yet */ } };
 setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(_warm) : _warm()), 2500);
 
+// Edit distance with swaps ("recepie"/"recipe" = 2, "teh"/"the" = 1), giving up early once it is past `max`.
+function _near(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2 = null, prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]; let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+      cur[j] = v; if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > max) return max + 1;
+    prev2 = prev; prev = cur;
+  }
+  return prev[b.length];
+}
+// Words in the library that look like a misspelling of `word` (one slip for short words, two for longer ones), best first.
+function _typos(word, idx) {
+  const s = _stem(word), max = s.length >= 7 ? 2 : s.length >= 5 ? 1 : 0;
+  if (!max || /[^a-z]/.test(s)) return [];
+  if (!idx.vocab) idx.vocab = [...idx.df.keys()].filter((k) => /^[a-z]{4,}$/.test(k));
+  const found = [];
+  for (const k of idx.vocab) { if (k[0] !== s[0] && max < 2) continue; const d = _near(s, k, max); if (d <= max) found.push([k, d]); }
+  return found.sort((x, y) => x[1] - y[1]).slice(0, 4).map(([k, d]) => [k, d === 1 ? 0.6 : 0.45]);
+}
+
 // What one search word stands for: itself, words that start with it, and its group of related words.
 function _expand(word, idx) {
   const s = _stem(word), out = new Map([[s, 1]]);
   if (word.length >= 3) idx.df.forEach((_, k) => { if (k !== s && (k.startsWith(s) || (s.length >= 4 && s.startsWith(k) && k.length >= 4))) out.set(k, Math.max(out.get(k) || 0, 0.7)); });
   (CONCEPT_OF.get(s) || []).forEach((gi) => GROUP_STEMS[gi].forEach((k) => { if (!out.has(k)) out.set(k, 0.45); }));
+  if (![...out.keys()].some((k) => idx.df.has(k))) _typos(word, idx).forEach(([k, wt]) => out.set(k, wt)); // nothing matches as typed: try close spellings
   return out;
 }
 function _bm25(d, stem, idx) {
@@ -117,7 +144,7 @@ function searchScores(q) {
     if (range && !(it.created >= range[0] && it.created < range[1])) continue;
     const d = idx.docs.get(it.id); if (!d) continue;
     let rawText = null; // built only when really needed: it is the slow part
-    const raw = () => rawText ??= `${it.title} ${isSealed(it) ? '' : it.text} ${it.url || ''} ${it.site || ''} ${(it.tags || []).join(' ')} ${it.ocr || ''} ${it.pdfText || ''}`.toLowerCase();
+    const raw = () => rawText ??= `${it.title} ${isSealed(it) ? '' : it.text} ${it.url || ''} ${it.site || ''} ${(it.tags || []).join(' ')} ${it.ocr || ''} ${it.pdfText || ''} ${it.article || ''}`.toLowerCase();
     if (phrases.length && phrases.some((p) => !raw().includes(p))) continue;
     let score = phrases.length * 5, hit = 0;
     words.forEach((w, i) => {
@@ -167,25 +194,37 @@ function similarItems(it, n = 6) {
   return out.sort((x, y) => y.s - x.s).slice(0, n);
 }
 relatedEl = function (it) {
+  if (!`${it.title || ''}${it.text || ''}${(it.tags || []).filter((t) => !KINDS.includes(t)).join('')}`.trim()) return null; // nothing written yet, so nothing is "related"
   const found = similarItems(it);
   if (!found.length) return null;
   return el('div', { className: 'related' }, el('span', { className: 'meta' }, 'Related'),
     ...found.map(({ o }) => el('span', { className: 'chip', onclick: () => openItem(o) }, (o.title || o.text || o.type).slice(0, 32))));
 };
 
-// Better automatic tags: single words plus two-word phrases that repeat ("machine learning"), instead of the most frequent words only.
+// Everyday verbs and adverbs that are almost never what a note is "about".
+const VAGUE = new Set('call called calls forget forgot make made makes take took taken give gave look looks looked find found need needs want wants tell told know knew think thought come came work works worked help helped keep kept start started show showed read write wrote buy bought bring brought check remember remind please maybe really actually probably already always never often sometimes thing things stuff something anything nothing everything someone anyone people today tomorrow yesterday tonight morning evening later soon again still just very much many more most some such even also another other every each both only same'.split(' '));
+
+// Better automatic tags: names and specific words first, plus two-word phrases that repeat ("machine learning").
+// Words are ranked by how often they appear, whether they are capitalised mid-sentence (a name: Flask, Kyoto), whether they are
+// in the title, and how specific they look (longer words beat "call" and "forget"). Contractions and "-ly" adverbs are skipped.
 const _keywordsBase = keywords;
-keywords = function (text, n = 5) {
-  const words = (String(text || '').toLowerCase().match(/[a-z][a-z'-]{2,}/g) || []);
+keywords = function (text, n = 5, title = '') {
+  const raw = String(text || '');
+  const words = (raw.toLowerCase().match(/[a-z][a-z'-]{2,}/g) || []);
+  const names = new Set(); // capitalised words that are not the first word of a sentence
+  for (const m of raw.matchAll(/[^.!?\n]\s+([A-Z][a-z]{3,})\b/g)) names.add(m[1].toLowerCase());
+  const inTitle = new Set(String(title || '').toLowerCase().match(/[a-z]{4,}/g) || []);
+  const ok = (w) => w.length >= 4 && !w.includes("'") && !STOP.has(w) && !VAGUE.has(w) && !/ly$/.test(w);
   const freq = new Map(), bi = new Map();
   words.forEach((w, i) => {
-    if (STOP.has(w) || w.length < 4) return;
+    if (!ok(w)) return;
     freq.set(w, (freq.get(w) || 0) + 1);
-    const nx = words[i + 1]; if (nx && !STOP.has(nx) && nx.length >= 4) bi.set(`${w} ${nx}`, (bi.get(`${w} ${nx}`) || 0) + 1);
+    const nx = words[i + 1]; if (nx && ok(nx)) bi.set(`${w} ${nx}`, (bi.get(`${w} ${nx}`) || 0) + 1);
   });
   const phrases = [...bi.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([p]) => p);
   const covered = new Set(phrases.flatMap((p) => p.split(' ')));
-  const single = [...freq.entries()].filter(([w]) => !covered.has(w)).sort((a, b) => b[1] - a[1]).map(([w]) => w);
+  const score = ([w, c]) => c + (names.has(w) ? 1.5 : 0) + (inTitle.has(w) ? 1 : 0) + Math.min(w.length, 12) / 20;
+  const single = [...freq.entries()].filter(([w]) => !covered.has(w)).sort((a, b) => score(b) - score(a)).map(([w]) => w);
   const out = [...phrases, ...single].slice(0, n);
   return out.length ? out : _keywordsBase(text, n);
 };

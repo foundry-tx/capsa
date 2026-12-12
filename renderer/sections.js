@@ -19,7 +19,7 @@ const DEFAULT_SECTIONS = [
     domains: ['youtube.com', 'youtu.be', 'vimeo.com', 'twitch.tv', 'netflix.com'] },
   { id: 'shopping', name: 'Shopping', icon: '🛍️', keywords: ['price', 'buy', 'sale', 'order', 'product', 'cart', 'deal', 'discount', 'wishlist'],
     domains: ['amazon.com', 'amazon.in', 'amazon.co.uk', 'etsy.com', 'ebay.com', 'aliexpress.com', 'flipkart.com', 'shopify.com'] },
-  { id: 'food', name: 'Food', icon: '🍳', keywords: ['recipe', 'cook', 'ingredients', 'bake', 'dinner', 'restaurant', 'meal', 'kitchen', 'food', 'lunch', 'breakfast'],
+  { id: 'food', name: 'Food', icon: '🍳', keywords: ['recipe', 'cook', 'ingredients', 'bake', 'baking', 'dinner', 'restaurant', 'meal', 'kitchen', 'food', 'lunch', 'breakfast', 'dessert', 'cake', 'chocolate', 'cookie', 'cookies', 'pastry', 'tart', 'pie', 'soup', 'salad', 'pasta', 'pizza', 'sauce', 'snack', 'flour', 'sugar', 'vegan', 'spice', 'coffee', 'tea'],
     domains: ['allrecipes.com', 'seriouseats.com', 'bonappetit.com', 'cooking.nytimes.com', 'epicurious.com'] },
   { id: 'travel', name: 'Travel', icon: '✈️', keywords: ['travel', 'trip', 'hotel', 'flight', 'itinerary', 'visa', 'beach', 'hike', 'tour', 'airport', 'hostel'],
     domains: ['booking.com', 'airbnb.com', 'tripadvisor.com', 'lonelyplanet.com', 'skyscanner.com'] },
@@ -32,15 +32,21 @@ const DEFAULT_SECTIONS = [
   { id: 'ideas', name: 'Ideas & quotes', icon: '💡', keywords: ['idea', 'thought', 'brainstorm', 'concept', 'someday', 'what if', 'dream', 'vision', 'quote'], domains: [] },
   { id: 'visuals', name: 'Visuals', icon: '🖼️', keywords: ['screenshot', 'screen shot', 'photo', 'wallpaper', 'sketch', 'artwork', 'meme', 'diagram'], domains: [] },
   { id: 'people', name: 'People', icon: '👥', keywords: ['family', 'friends', 'birthday', 'wedding', 'portrait', 'selfie', 'party'], domains: [] },
-  { id: 'nature', name: 'Nature & animals', icon: '🌿', keywords: ['nature', 'forest', 'mountain', 'ocean', 'wildlife', 'flowers', 'pet', 'puppy', 'kitten'], domains: [] },
+  { id: 'nature', name: 'Nature & animals', icon: '🌿', keywords: ['nature', 'forest', 'mountain', 'ocean', 'wildlife', 'flowers', 'pet', 'puppy', 'kitten', 'garden', 'gardening', 'plant', 'plants', 'seeds', 'compost', 'soil', 'tomatoes', 'herbs', 'vegetables', 'lawn'], domains: [] },
   { id: 'inbox', name: 'Unsorted', icon: '📥', keywords: [], domains: [] },
 ];
 
+const SECTIONS_REV = 2; // raise when built-in keyword lists grow, so existing libraries receive the new words
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function ensureSections() {
   if (!Array.isArray(db.sections) || !db.sections.length) { db.sections = clone(DEFAULT_SECTIONS); return; }
   const have = new Set(db.sections.map((s) => s.id)); // pick up built-in sections added in newer versions
   DEFAULT_SECTIONS.filter((s) => !have.has(s.id)).forEach((s) => db.sections.push(clone(s)));
+  db.sections.forEach((s) => { // add newer built-in keywords to a built-in section once, keeping anything you changed
+    const def = DEFAULT_SECTIONS.find((d) => d.id === s.id);
+    if (!def || (s.rev || 1) >= SECTIONS_REV) return;
+    s.keywords = [...new Set([...(s.keywords || []), ...def.keywords])]; s.domains = [...new Set([...(s.domains || []), ...def.domains])]; s.rev = SECTIONS_REV;
+  });
 }
 const sectionList = () => (Array.isArray(db.sections) && db.sections.length ? db.sections : DEFAULT_SECTIONS);
 const sectionById = (id) => sectionList().find((s) => s.id === id) || sectionList().find((s) => s.id === 'inbox') || DEFAULT_SECTIONS[DEFAULT_SECTIONS.length - 1];
@@ -69,6 +75,7 @@ function detectLang(t) {
 const LANG_ALIAS = { js: 'javascript', ts: 'typescript', py: 'python', sh: 'bash', shell: 'bash', zsh: 'bash', cpp: 'c++', cs: 'c#', yml: 'yaml', jsx: 'javascript', tsx: 'typescript' };
 const normLang = (l) => LANG_ALIAS[l] || l;
 
+const PROSE_WORDS = new Set('the a an of is are to and in that we from what with for it this on as be by or you your was were has have will would can could should not but if so than then there their they them these those which who'.split(' '));
 function codeScore(t) {
   if (!t || t.length < 6) return 0;
   let s = 0; const n = t.split('\n').length;
@@ -77,6 +84,11 @@ function codeScore(t) {
   s += Math.min(6, (t.match(kw) || []).length);
   const sym = (t.match(/[{}();=<>[\]]/g) || []).length / t.length;
   if (sym > 0.06) s += 2; if (sym > 0.1) s += 1;
+  // An ordinary English sentence that happens to contain words like "function" and "return" is not code.
+  const ws = t.toLowerCase().match(/[a-z']+/g) || [];
+  if (ws.length >= 6 && sym < 0.04 && ws.filter((w) => PROSE_WORDS.has(w)).length / ws.length > 0.3) s -= 4;
+  if (/^\s*#!\s*\/\S+/.test(t)) s += 6; // a script starting with #!/bin/bash or #!/usr/bin/env
+  if (/^\s*[{[]/.test(t) && t.length >= 8 && /[:,]/.test(t)) { try { JSON.parse(t); s += 6; } catch { /* not JSON */ } } // plain JSON
   if (/^\s*(\$ |>>> |#!)/m.test(t) || /\b(npm|pip|git|docker|sudo|apt|brew|cargo|yarn)\s+\w+/.test(t)) s += 3;
   // SQL statements: uppercase keywords, or a strict lowercase shape (so "select a topic from the list" stays prose)
   if (/\bSELECT\s+[\s\S]+?\s+FROM\s+\w+|\bINSERT\s+INTO\s+\w+|\bUPDATE\s+\w+\s+SET\s+\w+\s*=|\bDELETE\s+FROM\s+\w+|\bCREATE\s+TABLE\s+\w+/.test(t)

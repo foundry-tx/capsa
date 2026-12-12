@@ -1,5 +1,5 @@
 // Image storage on disk. Files are named by content hash, so the same picture is only ever stored once,
-// and they are served to the UI through the mind-media:// protocol. Nothing here ever deletes a file.
+// and they are served to the UI through the mind-media:// protocol. Files are only ever deleted by the explicit "remove unused" action.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -38,7 +38,7 @@ class Media {
   }
 
   // Resolves a file name to a path inside the media folder, or null (blocks path tricks like ..\..)
-  path(name) { const n = path.basename(name || ''); return /^[\w.-]+$/.test(n) ? path.join(this.dir, n) : null; }
+  path(name) { const n = path.basename(name || ''); return /^[\w-][\w.-]*$/.test(n) ? path.join(this.dir, n) : null; } // "." and ".." are not file names
 
   toDataUrl(url) {
     if (!String(url).startsWith(PREFIX)) return url;
@@ -47,7 +47,18 @@ class Media {
     return `data:${MIME[path.extname(file).slice(1)] || 'application/octet-stream'};base64,${fs.readFileSync(file).toString('base64')}`;
   }
 
-  names() { return fs.readdirSync(this.dir).filter((f) => /^[\w.-]+$/.test(f) && !f.endsWith('.part')); }
+  names() { return fs.readdirSync(this.dir).filter((f) => /^[\w-][\w.-]*$/.test(f) && !f.endsWith('.part')); }
+
+  // Files no item refers to any more. `minAgeDays` keeps anything recent (a picture just added, an import in progress).
+  unused(referenced, minAgeDays = 7) {
+    const cutoff = Date.now() - minAgeDays * 864e5, out = [];
+    for (const n of this.names()) {
+      if (referenced.has(n)) continue;
+      try { const st = fs.statSync(path.join(this.dir, n)); if (st.isFile() && st.mtimeMs < cutoff) out.push({ name: n, size: st.size }); } catch { /* vanished */ }
+    }
+    return out;
+  }
+  remove(list) { let bytes = 0, files = 0; for (const { name, size } of list) { try { fs.rmSync(path.join(this.dir, name)); bytes += size; files++; } catch { /* already gone */ } } return { files, bytes }; }
 
   stats() {
     let bytes = 0; const names = this.names();

@@ -9,7 +9,7 @@ const fmtBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFix
    ===================================================================== */
 function paginate(list, grid) {
   const PAGE = 120, sentinel = $('#sentinel'); let shown = 0;
-  const next = () => { list.slice(shown, shown + PAGE).forEach((it) => grid.append(cardEl(it))); shown += PAGE; if (state.query) highlight(grid, state.query); };
+  const next = () => { list.slice(shown, shown + PAGE).forEach((it) => { try { grid.append(cardEl(it)); } catch (e) { console.warn('Skipped a damaged item', it && it.id, e); } }); shown += PAGE; if (state.query) highlight(grid, state.query); };
   next();
   if (shown >= list.length) return;
   // Two triggers, so loading never depends on just one of them: the browser's visibility observer and the scroll event.
@@ -81,7 +81,7 @@ async function applyImport(r) {
   }
   db.items.sort((a, b) => b.created - a.created);
   persist(); setStatus(''); render();
-  toast([notes && `${notes} notes`, pdfs && `${pdfs} PDFs`, images && `${images} images`, links && `${links} links`].filter(Boolean).join(', ') + ' imported' + (skipped ? ` (${skipped} duplicates skipped)` : ''));
+  toast([notes && `${notes} notes`, pdfs && `${pdfs} PDFs`, images && `${images} images`, links && `${links} links`].filter(Boolean).join(', ') + ' imported' + [skipped && `${skipped} duplicates skipped`, (r.skipped || []).length && `${r.skipped.length} file${r.skipped.length === 1 ? '' : 's'} too large to import`].filter(Boolean).map((x, i, a) => (i === 0 ? ' (' : '') + x + (i === a.length - 1 ? ')' : ', ')).join(''));
   enrichQueue(); detectQueue();
   tagVideosByUrl(db.items.filter((i) => i.type === 'link' && !i.trashed)).then(() => { persist(); render(); });
 }

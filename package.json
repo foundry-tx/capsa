@@ -19,7 +19,8 @@
     "package": "node scripts/package.js win",
     "package:win": "node scripts/package.js win",
     "package:linux": "node scripts/package.js linux",
-    "package:mac": "node scripts/package.js mac"
+    "package:mac": "node scripts/package.js mac",
+    "test": "node --test tests/"
   },
   "devDependencies": {
     "@electron/fuses": "^2.1.3",

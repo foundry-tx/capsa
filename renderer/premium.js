@@ -17,6 +17,7 @@ function parseWhen(input) {
   let m = s.match(/^in\s+(\d+)\s*(minute|min|hour|hr|day|week|month)s?$/);
   if (m) {
     const n = +m[1], d = new Date(now);
+    if (!(n > 0)) return null; // "in 0 minutes" is now, not a reminder
     if (/^min/.test(m[2])) d.setMinutes(d.getMinutes() + n); else if (/^h/.test(m[2])) d.setHours(d.getHours() + n);
     else if (m[2] === 'day') d.setDate(d.getDate() + n); else if (m[2] === 'week') d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n);
     return d.getTime();
@@ -29,9 +30,19 @@ function parseWhen(input) {
     if (tm[3] === 'pm' && h < 12) h += 12; if (tm[3] === 'am' && h === 12) h = 0;
     if (h > 23 || mi > 59) return null;
   }
+  if (h === null) { // words for a time of day: "tomorrow noon", "friday evening", "end of day"
+    const w = s.match(/\b(noon|midday|midnight|eod|end of (?:the )?day|morning|afternoon|evening)\b/);
+    if (w) h = /^(noon|midday)$/.test(w[1]) ? 12 : w[1] === 'midnight' ? 0 : /^(eod|end)/.test(w[1]) ? 17 : w[1] === 'morning' ? 9 : w[1] === 'afternoon' ? 15 : 19;
+  }
   const d = new Date(now); d.setSeconds(0, 0);
   const iso = s.match(/(\d{4})-(\d{2})-(\d{2})/);
-  const md = s.match(new RegExp(`\\b(${MONTHS.map((x) => x.slice(0, 3)).join('|')})[a-z]*\\.?\\s+(\\d{1,2})\\b`));
+  const MON3 = MONTHS.map((x) => x.slice(0, 3)).join('|');
+  let md = s.match(new RegExp(`\\b(${MON3})[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`));
+  if (!md) { const dm = s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MON3})[a-z]*\\b`)); if (dm) md = [dm[0], dm[2], dm[1]]; }
+  if (!md) { // 12/25 reads as month/day, 25/12 as day/month
+    const sl = s.match(/\b(\d{1,2})\/(\d{1,2})\b/);
+    if (sl) { let a = +sl[1], b = +sl[2]; if (a > 12) [a, b] = [b, a]; if (a >= 1 && a <= 12 && b >= 1 && b <= 31) md = [sl[0], MONTHS[a - 1].slice(0, 3), String(b)]; else return null; }
+  }
   let dateSet = true;
   if (iso) { d.setFullYear(+iso[1], +iso[2] - 1, +iso[3]); if (d.getMonth() !== +iso[2] - 1 || d.getDate() !== +iso[3]) return null; } // 2026-02-30 is not a date
   else if (md) {

@@ -17,7 +17,7 @@
       <button data-view="tags">Tags</button>
     </nav>
     <div id="searchwrap">
-      <input id="search" placeholder="Search…  ( / )" autocomplete="off" />
+      <input id="search" type="search" aria-label="Search your library" placeholder="Search…  ( / )" autocomplete="off" />
       <div id="swatches"></div>
     </div>
     <div id="actions">
@@ -33,7 +33,7 @@
   <div id="filters"></div>
   <main id="grid"></main>
   <div id="sentinel"></div>
-  <div id="status" hidden></div>
+  <div id="status" role="status" aria-live="polite" hidden></div>
   <div id="empty" hidden>
     <svg class="logo big" viewBox="0 0 512 512" aria-hidden="true"><defs> <linearGradient id="lbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C8202C"/><stop offset=".45" stop-color="#9C1220"/><stop offset="1" stop-color="#5F0814"/></linearGradient> <radialGradient id="lhi" cx=".28" cy=".12" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient> </defs> <rect width="512" height="512" rx="116" fill="url(#lbg)"/> <rect width="512" height="512" rx="116" fill="url(#lhi)"/> <path transform="translate(141.20 400.20) scale(0.4 -0.4)" d="M256 -9 Q150 -9 102.5 58.0 Q55 125 55 252 Q55 313 70.0 379.0 Q85 445 113.5 507.5 Q142 570 182.0 620.0 Q222 670 272.5 700.0 Q323 730 382 730 Q452 730 509 683 Q519 675 516 661 L486 510 Q483 494 471 494 Q459 494 459 510 L458 549 Q456 632 434.0 667.0 Q412 702 371 702 Q332 702 296.0 670.5 Q260 639 229.0 586.5 Q198 534 174.5 470.5 Q151 407 138.0 343.0 Q125 279 125 224 Q125 134 152.5 77.0 Q180 20 244 20 Q282 20 311.5 47.5 Q341 75 372 142 L394 189 Q399 201 409 201 Q425 201 420 182 L380 26 Q376 11 364 8 Q347 2 315.0 -3.5 Q283 -9 256 -9 Z" fill="#fff"/></svg>
     <h1>Your private<br /><em>space to think.</em></h1>
@@ -41,8 +41,8 @@
   </div>
 
   <div id="dropzone" hidden>Drop images or links to save</div>
-  <div id="overlay" hidden></div>
-  <div id="toast" hidden></div>
+  <div id="overlay" role="dialog" aria-modal="true" aria-label="Details" hidden></div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="app.js"></script>
   <script src="extras.js"></script>

@@ -7,7 +7,7 @@ const { Store } = require('../store');
 const { Media } = require('../media');
 const { DatabaseSync } = require('node:sqlite');
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'capsa-test-'));
+const tmp = require('./helpers/tmp');
 const item = (i, extra = {}) => ({ id: 'i' + i, type: 'note', created: 1700000000000 + i, updated: 1700000000000 + i, title: 't' + i, text: 'x', tags: [], ...extra });
 
 test('a new library is capsa.db', () => {
@@ -45,16 +45,21 @@ test('the theme is unset until chosen', () => {
   const s = new Store(tmp(), null, null); assert.strictEqual(s.load().theme, null); assert.strictEqual(s.theme(), '');
   s.write({ theme: 'dark' }); assert.strictEqual(s.load().theme, 'dark'); s.close();
 });
-test('a snapshot is made before a bulk delete and earlier copies survive', () => {
+test('a snapshot is made before a bulk delete and holds the library as it was', () => {
   const dir = tmp(); const s = new Store(dir, null, null);
   s.write({ upsert: Array.from({ length: 30 }, (_, i) => item(i)) });
-  s.backup({ force: true });
-  const before = s.backups().length;
+  assert.strictEqual(s.backups().length, 0);
   s.write({ remove: Array.from({ length: 20 }, (_, i) => 'i' + i) }); // a bulk delete
-  assert.ok(s.backups().length > before, 'a new snapshot was written first');
-  // the newest snapshot taken before the delete still has all 30 items
-  const snaps = s.backups().map((f) => { const d = new DatabaseSync(path.join(dir, 'backups', f)); const n = d.prepare('SELECT COUNT(*) n FROM items').get().n; d.close(); return n; });
-  assert.ok(snaps.includes(30), 'a snapshot holds the library as it was before the delete: ' + snaps); s.close();
+  assert.strictEqual(s.backups().length, 1, 'one snapshot was taken first');
+  const d = new DatabaseSync(path.join(dir, 'backups', s.backups()[0])); const n = d.prepare('SELECT COUNT(*) n FROM items').get().n; d.close();
+  assert.strictEqual(n, 30, 'and it still has all 30 items'); s.close();
+});
+test('a long clean-up (many bulk deletes) keeps the snapshot from before it started', () => {
+  const dir = tmp(); const s = new Store(dir, null, null);
+  s.write({ upsert: Array.from({ length: 200 }, (_, i) => item(i)) });
+  for (let k = 0; k < 15; k++) s.write({ remove: Array.from({ length: 10 }, (_, j) => 'i' + (k * 10 + j)) });
+  assert.strictEqual(s.backups().length, 1, 'ten-minute spacing: the first (pre-clean-up) snapshot is the one kept, not 15 copies');
+  const d = new DatabaseSync(path.join(dir, 'backups', s.backups()[0])); assert.strictEqual(d.prepare('SELECT COUNT(*) n FROM items').get().n, 200); d.close(); s.close();
 });
 test('snapshots are limited to one an hour unless forced', () => {
   const dir = tmp(); const s = new Store(dir, null, null); s.write({ upsert: [item(1)] });

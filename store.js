@@ -9,6 +9,7 @@ const { saveable } = require('./sanitize');
 const KEEP_RECENT = 10;        // the newest snapshots are all kept...
 const KEEP_DAYS = 14;          // ...plus the newest one from each of the last two weeks
 const SNAPSHOT_EVERY = 3600e3; // at most one snapshot an hour, unless something is about to be deleted
+const FORCED_EVERY = 600e3;    // ...and a pre-delete snapshot at most every ten minutes: the first one is the restore point for a whole clean-up session
 const SCHEMA_VERSION = 1;      // bump when the table layout changes, and add a step to migrate()
 
 class Store {
@@ -73,13 +74,23 @@ class Store {
     };
     try { return tryOpen(); } catch (err) {
       if (err && err.code === 'NEWER_LAYOUT') throw err; // not damaged: just newer than this app. Never move it aside or replace it with a backup.
+      if (!Store.isCorruption(err)) throw err; // locked by another program, no permission, disk error...: the file is fine, so never swap it for an older copy
       // Damaged file: keep it for inspection, then restore the newest backup (if any).
-      if (fs.existsSync(this.file)) fs.renameSync(this.file, `${this.file}.damaged-${Date.now()}`);
+      const stamp = Date.now();
+      if (fs.existsSync(this.file)) fs.renameSync(this.file, `${this.file}.damaged-${stamp}`);
       for (const ext of ['-wal', '-shm']) try { fs.rmSync(this.file + ext, { force: true }); } catch {}
       const newest = this.backups()[0];
       if (newest) fs.copyFileSync(path.join(this.backupDir, newest), this.file);
+      this.recovered = { from: newest || null, damagedCopy: `${this.file}.damaged-${stamp}` }; // the app tells the user what happened
       return tryOpen();
     }
+  }
+
+  // SQLite says a file is damaged with "database disk image is malformed" (11) or "file is not a database" (26); our own quick_check
+  // raises 'corrupt'. Anything else (busy, locked, permission, I/O) is a problem with reaching the file, not with the file.
+  static isCorruption(err) {
+    const msg = String(err && err.message || '');
+    return msg === 'corrupt' || /malformed|not a database|disk image|corrupt/i.test(msg) || [11, 26].includes(err && err.errcode);
   }
 
   // Database layout version (PRAGMA user_version). A newer file than this app understands is refused, never silently damaged.
@@ -119,21 +130,24 @@ class Store {
     try {
       const up = db.prepare(`INSERT INTO items(id,type,created,updated,pinned,data) VALUES(?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET type=excluded.type, created=excluded.created, updated=excluded.updated, pinned=excluded.pinned, data=excluded.data`);
+      this.skipped = 0;
       for (const it of upsert) {
-        if (!saveable(it)) continue; // an item with no id or no real timestamps is never stored
-        if (this.media && typeof it.image === 'string' && it.image.startsWith('data:')) it.image = this.media.putDataUrl(it.image) || it.image;
-        up.run(it.id, it.type, it.created, it.updated || it.created, it.pinned ? 1 : 0, JSON.stringify(it));
+        if (!saveable(it)) { this.skipped++; continue; } // an item with no id or no real timestamps is never stored
+        try {
+          if (this.media && typeof it.image === 'string' && it.image.startsWith('data:')) it.image = this.media.putDataUrl(it.image) || it.image;
+          up.run(it.id, String(it.type), it.created, it.updated || it.created, it.pinned ? 1 : 0, JSON.stringify(it));
+        } catch { this.skipped++; } // one unsaveable item must not stop everything else from being saved
       }
       const del = db.prepare('DELETE FROM items WHERE id=?');
       for (const id of remove) del.run(id);
       if (deleted) {
         const tomb = db.prepare('INSERT INTO deleted(id,ts) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET ts=MAX(ts,excluded.ts)');
-        for (const [id, ts] of Object.entries(deleted)) tomb.run(id, ts);
+        for (const [id, ts] of Object.entries(deleted)) if (Number.isFinite(ts)) tomb.run(id, ts);
       }
       if (spaces) {
         db.exec('DELETE FROM spaces');
         const sp = db.prepare('INSERT INTO spaces(id,name,rule,pos) VALUES(?,?,?,?)');
-        spaces.forEach((s, i) => sp.run(s.id, s.name, s.rule, i));
+        spaces.forEach((s, i) => { if (s && s.id != null) sp.run(String(s.id), String(s.name ?? ''), String(s.rule ?? ''), i); }); // a damaged collection is repaired, never a reason to refuse the whole save
       }
       if (sections) db.prepare("INSERT INTO meta(key,value) VALUES('sections',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(sections));
       if (theme) db.prepare("INSERT INTO meta(key,value) VALUES('theme',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(theme);
@@ -156,7 +170,9 @@ class Store {
       if (count > 0) {
         const newest = this.backups()[0];
         const age = newest ? Date.now() - fs.statSync(path.join(this.backupDir, newest)).mtimeMs : Infinity;
-        if (force || age >= SNAPSHOT_EVERY) {
+        const forcedAge = Date.now() - (this.lastForced || 0);
+        if ((force && forcedAge >= FORCED_EVERY) || age >= SNAPSHOT_EVERY) {
+          if (force) this.lastForced = Date.now();
           const stamp = new Date().toISOString().replace(/[-:.]/g, '').replace('T', '-').slice(0, 18); // 20261213-141530123 (milliseconds, so two snapshots never share a name)
           let target = path.join(this.backupDir, `${this.base}-${stamp}.db`);
           for (let n = 2; fs.existsSync(target); n++) target = path.join(this.backupDir, `${this.base}-${stamp}-${n}.db`);

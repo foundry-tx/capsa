@@ -10,8 +10,25 @@ const { Media, EXT, MIME } = require('./media');
 const { scan } = require('./importers');
 const ocr = require('./ocr');
 const { pathToFileURL, fileURLToPath } = require('url');
-const { meta, titleOf, readerText } = require('./html-meta');
+const { meta, titleOf, readerText, decodeHtml } = require('./html-meta');
+const { checkUrl } = require('./netguard');
 const { parseLd, parseVideo, parsePrice, parseAuthorDate, readingMinutes, videoFromUrl, VIDEO_FILE } = require('./detect-web');
+
+// A small log file next to the settings (capsa.log, kept under 1 MB). With many people running the app, "it just closed" or "it did nothing"
+// is only fixable if the reason was written down somewhere they can send.
+const logFile = () => path.join(app.getPath('userData'), 'capsa.log');
+function log(...parts) {
+  try {
+    const f = logFile(); try { if (fs.statSync(f).size > 1e6) fs.renameSync(f, f + '.old'); } catch { /* no log yet */ }
+    fs.appendFileSync(f, `${new Date().toISOString()} ${parts.map((x) => (x && x.stack) || String(x)).join(' ')}\n`);
+  } catch { /* logging must never cause a problem of its own */ }
+}
+let lastCrashBox = 0;
+process.on('uncaughtException', (e) => {
+  log('uncaught exception:', e);
+  if (app.isReady() && Date.now() - lastCrashBox > 60e3) { lastCrashBox = Date.now(); dialog.showErrorBox('Capsa ran into a problem', `${String((e && e.message) || e).slice(0, 300)}\n\nYour library is safe. Details were written to:\n${logFile()}`); }
+});
+process.on('unhandledRejection', (e) => log('unhandled rejection:', e));
 
 // The app used to be called Mindspace. If settings from that version exist (sync folder, encrypted AI key), keep using them
 // instead of starting over. Must run before the app is ready.
@@ -118,9 +135,17 @@ const localVideos = new Map();
 // Your data lives in Documents/Capsa, outside the app folder, so updating, moving or reinstalling the app never touches it.
 // The app used to be called Mindspace: a library that already exists in Documents/Mindspace keeps being used as it is.
 let store, media;
+// A live database file must not sit in a folder that OneDrive, Dropbox and similar services copy while the app writes to it (they lock files and
+// make "conflicted copies" of the journal, which can corrupt the library). On Windows, OneDrive often takes over Documents by default. So a NEW
+// library goes to the app's own data folder when Documents looks synced; an existing library never moves. (iCloud's "Desktop & Documents" on a
+// Mac keeps the normal path and cannot be recognised from it.)
+const SYNCED_FOLDER = /(onedrive|dropbox|icloud|mobile documents|google ?drive|nextcloud|owncloud|pcloud|mega(?:sync)?|sync\.com|box sync)/i;
 const dataDir = () => {
-  const docs = app.getPath('documents'), fresh = path.join(docs, 'Capsa'), old = path.join(docs, 'Mindspace');
-  return !fs.existsSync(fresh) && fs.existsSync(old) ? old : fresh;
+  const docs = app.getPath('documents'), fresh = path.join(docs, 'Capsa'), old = path.join(docs, 'Mindspace'), local = path.join(app.getPath('userData'), 'library');
+  if (fs.existsSync(fresh)) return fresh;
+  if (fs.existsSync(old)) return old;
+  if (fs.existsSync(local)) return local;
+  return SYNCED_FOLDER.test(docs) ? local : fresh;
 };
 const dbFile = () => (store ? store.file : path.join(dataDir(), 'capsa.db'));
 
@@ -145,7 +170,7 @@ ipcMain.handle('db:load', () => { // repair anything damaged on the way in, so o
   d.items = d.items.map((i) => sanitizeItem(i, { httpUrl, isLocalVideo, remoteImages: true })).filter(Boolean);
   return d;
 });
-ipcMain.handle('db:save', (_e, change) => { store.write(change); return true; });
+ipcMain.handle('db:save', (_e, change) => { try { store.write(change); } catch (e) { log('save failed:', e); throw e; } if (store.skipped) log(`save skipped ${store.skipped} item(s) that could not be stored`); return true; });
 ipcMain.on('db:saveSync', (e, change) => { try { store.write(change); e.returnValue = true; } catch { e.returnValue = false; } });
 ipcMain.handle('db:reveal', () => { shell.showItemInFolder(dbFile()); return true; });
 ipcMain.handle('open:external', (_e, url) => safeOpenExternal(url));
@@ -159,7 +184,9 @@ ipcMain.handle('theme:set', (_e, mode) => {
 async function cacheImage(url) {
   try {
     if (!httpUrl(url)) return url;
+    if (!(await checkUrl(url)).ok) return ''; // a page can name any address for its picture: never one on this computer or its network
     const r = await net.fetch(url, { headers: UA, signal: AbortSignal.timeout(FETCH_MS) });
+    if (r.url && r.url !== url && !(await checkUrl(r.url)).ok) return '';
     const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (!r.ok || !EXT[type]) return url;
     const buf = await readCapped(r, 40e6);
@@ -171,8 +198,11 @@ async function cacheImage(url) {
 ipcMain.handle('web:fetch', async (_e, url) => {
   try {
     if (!httpUrl(url)) return { ok: false, error: 'Only web links (http or https) can be saved.' };
+    const where = new URL(url), plain = { ok: true, title: where.hostname, image: '', description: '', site: where.hostname.replace(/^www\./, ''), type: '', article: '', product: false, fileKind: '', pdfFile: '', pdfSize: 0, video: null };
+    if (!(await checkUrl(url)).ok) return plain; // an address on this computer or its network is saved as a plain link and never fetched
     const res = await net.fetch(url, { headers: UA, signal: AbortSignal.timeout(FETCH_MS) });
     if (!httpUrl(res.url || url)) return { ok: false, error: 'The link redirected somewhere that is not a web page.' };
+    if (res.url && res.url !== url && !(await checkUrl(res.url)).ok) return plain; // redirected to a local address: the answer is thrown away unread
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` }; // never save an error page's text as if it were the link
     const ctype = (res.headers.get('content-type') || '').toLowerCase();
     if (ctype && !/html|xml/.test(ctype)) { // PDFs, images and other files: use a clean title instead of reading binary as text
@@ -187,7 +217,7 @@ ipcMain.handle('web:fetch', async (_e, url) => {
       return { ok: true, title: name || host, image: fileKind === 'image' ? await cacheImage(url) : '', description: '', site: host, type: '', article: '', product: false,
         fileKind, pdfFile, pdfSize, video: fileKind === 'video' ? { provider: 'Video file', id: name, duration: null } : null };
     }
-    const html = (await readCapped(res, 2_000_000, true)).toString('utf8');
+    const html = decodeHtml(await readCapped(res, 2_000_000, true), ctype);
     const title = meta(html, 'og:title', 'twitter:title') || titleOf(html);
     let image = meta(html, 'og:image', 'twitter:image');
     if (image) { try { image = new URL(image, url).href; } catch {} }
@@ -211,7 +241,7 @@ ipcMain.handle('web:fetch', async (_e, url) => {
 /* ---------- settings (sync folder, encrypted AI key, browser choice) ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } };
-const writeSettings = (s) => fs.writeFileSync(settingsFile(), JSON.stringify(s));
+const writeSettings = (s) => { const f = settingsFile(), tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(s)); fs.renameSync(tmp, f); }; // a crash mid-write must not wipe the sync folder and AI key
 const syncPath = () => { // a sync file made under the old name keeps being used, so devices on older versions stay in step
   const d = readSettings().syncDir; if (!d) return d;
   const old = path.join(d, 'mindspace-sync.json'), fresh = path.join(d, 'capsa-sync.json');
@@ -228,6 +258,8 @@ ipcMain.handle('settings:setKey', (_e, key) => {
   if (!key) delete s.aiKey;
   else {
     if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'Secure key storage is unavailable on this system.' };
+    const backend = typeof safeStorage.getSelectedStorageBackend === 'function' ? safeStorage.getSelectedStorageBackend() : '';
+    if (process.platform === 'linux' && (backend === 'basic_text' || backend === 'unknown')) return { ok: false, error: 'No system keyring (GNOME Keyring or KWallet) was found, so the key could not be stored safely. Install one and restart Capsa.' };
     s.aiKey = safeStorage.encryptString(key.trim()).toString('base64');
   }
   writeSettings(s);
@@ -249,20 +281,30 @@ ipcMain.handle('sync:choose', async () => {
   return s.syncDir;
 });
 ipcMain.handle('sync:stop', () => { const s = readSettings(); delete s.syncDir; writeSettings(s); return true; });
+let syncSeen = ''; // size and time of the shared file as last read or written by this computer
+const fileSig = (f) => { try { const st = fs.statSync(f); return `${st.size}:${st.mtimeMs}`; } catch { return ''; } };
 ipcMain.handle('sync:pull', () => {
+  const f = syncPath(), sig = f ? fileSig(f) : '';
+  if (!sig || sig === syncSeen) return null; // nothing new in the folder: do not read and check a whole library again for nothing
   try { media.mirrorFrom(path.join(readSettings().syncDir, 'media')); } catch { /* sync folder offline */ }
-  try { return cleanData(readJsonFile(syncPath())); } catch { return null; }
+  syncSeen = sig; // remembered even if reading fails, so a bad file is not re-read every few seconds; its next change is read again
+  try { return cleanData(readJsonFile(f)); } catch (e) { log('sync read failed:', e); return null; }
 });
 ipcMain.handle('sync:push', (_e, data) => {
   const p = syncPath(); if (!p) return false;
   media.mirrorTo(path.join(readSettings().syncDir, 'media')); // pictures first, so other devices never see a dangling reference
-  fs.writeFileSync(p + '.tmp', JSON.stringify(data)); fs.renameSync(p + '.tmp', p); return true;
+  fs.writeFileSync(p + '.tmp', JSON.stringify(data)); fs.renameSync(p + '.tmp', p); syncSeen = fileSig(p); return true;
 });
 ipcMain.handle('backup:export', async (_e, data) => {
   const r = await dialog.showSaveDialog({ defaultPath: 'capsa-backup.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (r.canceled) return false;
-  const full = { ...data, items: (data.items || []).map((i) => (i.image ? { ...i, image: media.toDataUrl(i.image) } : i)) }; // self-contained backup
-  fs.writeFileSync(r.filePath, JSON.stringify(full)); return true;
+  // The list goes in the .json file; every picture and PDF it uses is copied into a folder beside it (named like the file, ending "-files").
+  // Putting pictures inside the .json made it huge, failed for big libraries, and left PDFs out altogether.
+  const json = JSON.stringify(data), used = new Set(); for (const m of json.matchAll(/mind-media:\/\/f\/([\w.-]+)/g)) used.add(m[1]);
+  const dir = r.filePath.replace(/\.json$/i, '') + '-files'; let files = 0;
+  if (used.size) { fs.mkdirSync(dir, { recursive: true }); for (const n of used) { const src = media.path(n); try { if (src && fs.existsSync(src)) { const t = path.join(dir, n); if (!fs.existsSync(t)) fs.copyFileSync(src, t); files++; } } catch { /* a missing picture must not stop the backup */ } } }
+  fs.writeFileSync(r.filePath + '.tmp', json); fs.renameSync(r.filePath + '.tmp', r.filePath);
+  return { ok: true, files, folder: used.size ? path.basename(dir) : '' };
 });
 // Pictures and PDFs that no item refers to any more (and are at least a week old). Counting is free; removing needs the user's yes.
 ipcMain.handle('media:cleanup', async (_e, mode) => {
@@ -280,6 +322,7 @@ ipcMain.handle('ocr:run', async (_e, url) => {
   try { return { ok: true, ...(await ocr.recognize(fs.readFileSync(file))) }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
 });
 /* ---------- PDFs ---------- */
+const openDir = () => path.join(app.getPath('userData'), 'open'); // copies handed to the PDF viewer; emptied when Capsa starts and quits
 const mediaFile = (url, ext) => { const f = media.path(String(url || '').replace(/^mind-media:\/\/f\//, '')); return f && ext.test(f) && fs.existsSync(f) ? f : null; };
 ipcMain.handle('pdf:pick', async () => {
   const r = await dialog.showOpenDialog({ title: 'Choose PDF files', properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF documents', extensions: ['pdf'] }] });
@@ -295,7 +338,7 @@ ipcMain.handle('pdf:add', async (_e, p) => {
 // Open in the computer's own PDF app, under its real name (our stored copy is named by content).
 ipcMain.handle('pdf:open', async (_e, { url, name }) => {
   const f = mediaFile(url, /\.pdf$/i); if (!f) return 'The PDF file was not found.';
-  const dir = path.join(app.getPath('temp'), 'Capsa-open'); fs.mkdirSync(dir, { recursive: true });
+  const dir = path.join(openDir(), crypto.createHash('sha1').update(f).digest('hex').slice(0, 12)); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); // our own folder, not the shared temp folder
   const safe = (String(name || 'document.pdf').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/(\.pdf)?$/i, '.pdf')).slice(0, 120);
   const copy = path.join(dir, safe); try { fs.copyFileSync(f, copy); return shell.openPath(copy); } catch { return shell.openPath(f); }
 });
@@ -349,7 +392,11 @@ ipcMain.handle('export:html', async (_e, { html, name }) => {
 ipcMain.handle('backup:import', async () => {
   const r = await dialog.showOpenDialog({ filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
   if (r.canceled) return null;
-  try { return cleanData(readJsonFile(r.filePaths[0])); } catch { return null; }
+  try {
+    const data = cleanData(readJsonFile(r.filePaths[0]));
+    try { media.mirrorFrom(r.filePaths[0].replace(/\.json$/i, '') + '-files'); } catch (e) { log('backup pictures could not be copied in:', e); } // the pictures and PDFs saved beside the backup
+    return data;
+  } catch (e) { log('backup import failed:', e); return null; }
 });
 
 // Optional AI enrichment, only active when the user supplies their own Anthropic key.
@@ -376,13 +423,13 @@ ipcMain.handle('ai:enrich', async (_e, { title, text }) => {
 /* ---------- quick-save hotkey ---------- */
 const mainWin = () => BrowserWindow.getAllWindows()[0];
 function startServices() {
-  globalShortcut.register('CommandOrControl+Shift+M', () => {
+  if (!globalShortcut.register('CommandOrControl+Shift+M', () => {
     const w = mainWin(); if (!w) return;
     const img = clipboard.readImage(); const text = clipboard.readText();
     if (w.isMinimized()) w.restore(); w.show(); w.focus();
     if (!img.isEmpty()) w.webContents.send('quick-save', { image: img.toDataURL() });
     else if (text.trim()) w.webContents.send('quick-save', { text: text.trim() });
-  });
+  })) log('the quick-save shortcut (Ctrl/Cmd+Shift+M) is already used by another program');
 }
 
 // One Capsa at a time: a second launch just brings the first window forward
@@ -431,11 +478,13 @@ if (gotLock) app.whenReady().then(() => { // a second copy must not open the dat
     const out = new Headers(r.headers); out.set('access-control-allow-origin', '*');
     return new Response(r.body, { status: r.status, headers: out });
   });
+  try { fs.rmSync(openDir(), { recursive: true, force: true }); } catch { /* a viewer may still hold a file */ }
   try { store = new Store(dataDir(), path.join(app.getPath('userData'), 'mind.json'), media); }
-  catch (e) { dialog.showErrorBox('Capsa cannot open this library', String(e.message || e)); app.exit(1); return; } // e.g. a library made by a newer version: left untouched
+  catch (e) { log('library could not be opened:', e); dialog.showErrorBox('Capsa cannot open this library', `${String(e.message || e)}\n\nNothing was changed or deleted. Close any other program that may be using it (a backup or sync tool, or another copy of Capsa) and start Capsa again.`); app.exit(1); return; } // e.g. a library made by a newer version: left untouched
   setInterval(() => store.backup(), 3600e3); // snapshots are limited to one an hour, so this only acts when you have been working
   createWindow(); startServices();
+  if (store.recovered) { const { from, damagedCopy } = store.recovered; log('library was damaged and restored from', from); dialog.showMessageBox(mainWin(), { type: 'warning', message: 'Capsa repaired your library', detail: from ? `The library file was damaged, so Capsa restored the newest automatic copy (${from}). Changes made after that copy was taken may be missing.\n\nThe damaged file was kept at:\n${damagedCopy}` : `The library file was damaged and no automatic copy existed, so Capsa started with an empty library.\n\nThe damaged file was kept at:\n${damagedCopy}` }); }
 });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); store?.close(); ocr.stop(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); store?.close(); ocr.stop(); try { fs.rmSync(openDir(), { recursive: true, force: true }); } catch { /* still open in a viewer */ } });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (store && !BrowserWindow.getAllWindows().length) createWindow(); }); // Mac: clicking the Dock icon reopens the window

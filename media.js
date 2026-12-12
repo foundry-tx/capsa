@@ -15,7 +15,8 @@ class Media {
   put(buf, ext) {
     const name = `${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 40)}.${ext}`;
     const file = path.join(this.dir, name);
-    if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
+    let ok = false; try { ok = fs.statSync(file).size === buf.length; } catch { /* not stored yet */ }
+    if (!ok) { const tmp = `${file}.part`; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, file); } // written aside, then swapped in: a crash never leaves half a picture under its real name (a short one found here is replaced)
     return PREFIX + name;
   }
 
@@ -72,7 +73,14 @@ class Media {
     if (!fs.existsSync(otherDir)) return;
     fs.readdirSync(otherDir).filter((f) => /^[\w-]+\.(png|jpg|gif|webp|svg|avif|bmp|pdf)$/i.test(f)).forEach((n) => {
       const t = path.join(this.dir, n), from = path.join(otherDir, n);
-      try { if (!fs.existsSync(t) && fs.statSync(from).isFile() && fs.statSync(from).size < 500e6) fs.copyFileSync(from, t); } catch { /* unreadable file: skip it */ }
+      try {
+        const st = fs.lstatSync(from); // lstat: a shortcut (symlink) planted in a shared folder is never followed
+        if (fs.existsSync(t) || !st.isFile() || st.size >= 500e6) return;
+        const part = `${t}.part`; fs.copyFileSync(from, part);
+        const want = /^([0-9a-f]{40})\./.exec(n); // files are named after their own content, so a file that does not match its name is not what it claims to be
+        if (want && crypto.createHash('sha256').update(fs.readFileSync(part)).digest('hex').slice(0, 40) !== want[1]) { fs.rmSync(part, { force: true }); return; }
+        fs.renameSync(part, t);
+      } catch { /* unreadable file: skip it */ }
     });
   }
 }

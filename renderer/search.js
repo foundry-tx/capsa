@@ -51,7 +51,14 @@ const _stem = (w) => {
 CONCEPTS.forEach((g, gi) => g.split(' ').forEach((w) => { const s = _stem(w); if (!CONCEPT_OF.has(s)) CONCEPT_OF.set(s, []); CONCEPT_OF.get(s).push(gi); }));
 const GROUP_STEMS = CONCEPTS.map((g) => [...new Set(g.split(' ').map(_stem))]);
 
-const _tok = (text) => (String(text || '').toLowerCase().match(/[a-z0-9][a-z0-9'+#.-]{1,}/g) || []).map((w) => w.replace(/^[-'.]+|[-'.]+$/g, '')).filter((w) => w.length > 1 && !STOP.has(w));
+// Search ignores accents and capitals in any language: "cafe" finds "Café", "strasse" finds "Straße", "naive" finds "naïve".
+// Text that is plain English skips the slower accent removal.
+const _fold = (text) => {
+  const t = String(text || '').toLowerCase();
+  if (!/[^\x00-\x7f]/.test(t)) return t;
+  return t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ø/g, 'o').replace(/đ/g, 'd').replace(/ł/g, 'l');
+};
+const _tok = (text) => (_fold(text).match(/[\p{L}\p{N}][\p{L}\p{N}'+#.-]{1,}/gu) || []).map((w) => w.replace(/^[-'.]+|[-'.]+$/g, '')).filter((w) => w.length > 1 && !STOP.has(w));
 
 // One searchable record per item: the stems and how often each appears, with the title and tags counting more.
 let _idx = { key: '', docs: new Map(), df: new Map(), n: 0, avg: 1 };
@@ -86,6 +93,7 @@ function _index() {
 const _warm = () => { try { _index(); } catch { /* library not loaded yet */ } };
 setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(_warm) : _warm()), 2500);
 
+const _CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u; // scripts written without spaces: no spelling correction, and no tags from them
 // Edit distance with swaps ("recepie"/"recipe" = 2, "teh"/"the" = 1), giving up early once it is past `max`.
 function _near(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1;
@@ -105,8 +113,8 @@ function _near(a, b, max) {
 // Words in the library that look like a misspelling of `word` (one slip for short words, two for longer ones), best first.
 function _typos(word, idx) {
   const s = _stem(word), max = s.length >= 7 ? 2 : s.length >= 5 ? 1 : 0;
-  if (!max || /[^a-z]/.test(s)) return [];
-  if (!idx.vocab) idx.vocab = [...idx.df.keys()].filter((k) => /^[a-z]{4,}$/.test(k));
+  if (!max || /[^\p{L}]/u.test(s) || _CJK.test(s)) return [];
+  if (!idx.vocab) idx.vocab = [...idx.df.keys()].filter((k) => /^\p{L}{4,}$/u.test(k) && !_CJK.test(k));
   const found = [];
   for (const k of idx.vocab) { if (k[0] !== s[0] && max < 2) continue; const d = _near(s, k, max); if (d <= max) found.push([k, d]); }
   return found.sort((x, y) => x[1] - y[1]).slice(0, 4).map(([k, d]) => [k, d === 1 ? 0.6 : 0.45]);
@@ -134,9 +142,9 @@ function searchScores(q) {
   const idx = _index();
   if (_qcache.q === q && _qcache.key === idx.key) { _qcache.at = now; return _qcache.res; }
   const { rest, range } = dateRange(q);
-  const phrases = []; const loose = rest.replace(/"([^"]+)"/g, (_, p) => { phrases.push(p.toLowerCase()); return ' '; });
-  const words = loose.toLowerCase().split(/\s+/).filter(Boolean);
-  const exp = words.map((w) => _expand(w.replace(/[^a-z0-9'+#.-]/g, ''), idx));
+  const phrases = []; const loose = rest.replace(/"([^"]+)"/g, (_, p) => { phrases.push(_fold(p)); return ' '; });
+  const words = _fold(loose).split(/\s+/).filter(Boolean);
+  const exp = words.map((w) => _expand(w.replace(/[^\p{L}\p{N}'+#.-]/gu, ''), idx));
   const needSub = exp.map((m) => ![...m.keys()].some((k) => idx.df.has(k))); // plain substring search only for words nothing in the library is related to
   const strict = new Map(), partial = new Map();
   for (const it of db.items) {
@@ -144,7 +152,7 @@ function searchScores(q) {
     if (range && !(it.created >= range[0] && it.created < range[1])) continue;
     const d = idx.docs.get(it.id); if (!d) continue;
     let rawText = null; // built only when really needed: it is the slow part
-    const raw = () => rawText ??= `${it.title} ${isSealed(it) ? '' : it.text} ${it.url || ''} ${it.site || ''} ${(it.tags || []).join(' ')} ${it.ocr || ''} ${it.pdfText || ''} ${it.article || ''}`.toLowerCase();
+    const raw = () => rawText ??= _fold(`${it.title} ${isSealed(it) ? '' : it.text} ${it.url || ''} ${it.site || ''} ${(it.tags || []).join(' ')} ${it.ocr || ''} ${it.pdfText || ''} ${it.article || ''}`);
     if (phrases.length && phrases.some((p) => !raw().includes(p))) continue;
     let score = phrases.length * 5, hit = 0;
     words.forEach((w, i) => {
@@ -210,11 +218,11 @@ const VAGUE = new Set('call called calls forget forgot make made makes take took
 const _keywordsBase = keywords;
 keywords = function (text, n = 5, title = '') {
   const raw = String(text || '');
-  const words = (raw.toLowerCase().match(/[a-z][a-z'-]{2,}/g) || []);
+  const words = (raw.toLowerCase().match(/\p{L}[\p{L}'\u2019-]{2,}/gu) || []).filter((w) => !_CJK.test(w)); // any alphabet; scripts written without spaces give no tags
   const names = new Set(); // capitalised words that are not the first word of a sentence
-  for (const m of raw.matchAll(/[^.!?\n]\s+([A-Z][a-z]{3,})\b/g)) names.add(m[1].toLowerCase());
-  const inTitle = new Set(String(title || '').toLowerCase().match(/[a-z]{4,}/g) || []);
-  const ok = (w) => w.length >= 4 && !w.includes("'") && !STOP.has(w) && !VAGUE.has(w) && !/ly$/.test(w);
+  for (const m of raw.matchAll(/[^.!?\n]\s+(\p{Lu}\p{Ll}{3,})(?![\p{L}])/gu)) names.add(m[1].toLowerCase());
+  const inTitle = new Set(String(title || '').toLowerCase().match(/\p{L}{4,}/gu) || []);
+  const ok = (w) => w.length >= 4 && !w.includes("'") && !w.includes('\u2019') && !STOP.has(w) && !VAGUE.has(w) && !/^[a-z]+ly$/.test(w);
   const freq = new Map(), bi = new Map();
   words.forEach((w, i) => {
     if (!ok(w)) return;

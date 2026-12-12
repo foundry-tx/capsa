@@ -28,14 +28,19 @@ function takeChange() {
   const ids = [...dirty], rm = [...gone]; dirty.clear(); gone.clear();
   return { change, restore: () => { ids.forEach((i) => dirty.add(i)); rm.forEach((i) => gone.add(i)); } };
 }
+let syncDirty = true; // something changed here that the shared sync folder has not received yet
+let saveTimer, failStreak = 0;
 async function flush() {
   const { change, restore } = takeChange();
-  try { await window.mind.save(change); } catch (e) { restore(); toast('Could not save. Will retry'); }
+  try { await window.mind.save(change); failStreak = 0; syncDirty = true; }
+  catch (e) { // disk full, file locked by a backup tool...: keep every change and really try again, a little later each time
+    restore(); failStreak++; toast('Could not save your changes. Trying again…');
+    clearTimeout(saveTimer); saveTimer = setTimeout(async () => { saveTimer = null; await flush(); if (!failStreak) syncSoon(); }, Math.min(30000, 2000 * failStreak));
+  }
 }
-let saveTimer;
 const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(async () => { saveTimer = null; await flush(); syncSoon(); }, 250); };
-// Closing the window must never drop the last edit: write synchronously if one is pending.
-addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); window.mind.saveSync(takeChange().change); } });
+// Closing the window must never drop the last edit: write synchronously if anything is still waiting (including after a failed save).
+addEventListener('beforeunload', () => { if (saveTimer || dirty.size || gone.size) { clearTimeout(saveTimer); window.mind.saveSync(takeChange().change); } });
 const toast = (msg) => { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2400); };
 function removeItem(it) { db.items = db.items.filter((x) => x !== it); db.deleted[it.id] = Date.now(); snap.delete(it.id); dirty.delete(it.id); gone.add(it.id); persist(); }
 
@@ -63,7 +68,8 @@ function mergeRemote(r) {
   db.items = db.items.filter((i) => { const t = db.deleted[i.id]; const del = t && t >= (i.updated || 0); if (del) { gone.add(i.id); dirty.delete(i.id); } return !del; });
   if (db.items.length !== n) ch = true;
   const ids = new Set(db.spaces.map((s) => s.id));
-  (r.spaces || []).forEach((s) => { if (!ids.has(s.id)) { db.spaces.push(s); ch = true; } });
+  const before = db.spaces.length; db.spaces = db.spaces.filter((s) => !db.deleted['space:' + s.id]); if (db.spaces.length !== before) ch = true; // deleted on another device
+  (r.spaces || []).forEach((s) => { if (!ids.has(s.id) && !db.deleted['space:' + s.id]) { db.spaces.push(s); ch = true; } });
   const haveSec = new Set(db.sections.map((s) => s.id));
   (r.sections || []).forEach((s) => { if (!haveSec.has(s.id)) { db.sections.push(s); ch = true; } });
   db.items.sort((a, b) => b.created - a.created);
@@ -75,7 +81,7 @@ async function syncNow() {
   try {
     const remote = await window.mind.syncPull();
     if (remote && mergeRemote(remote)) { await flush(); if ($('#overlay').hidden) render(); }
-    await window.mind.syncPush(db);
+    if (syncDirty) { syncDirty = false; try { await window.mind.syncPush(db); } catch (e) { syncDirty = true; throw e; } } // only write the shared file when something here changed
   } catch { /* offline folder; retry on next tick */ } finally { syncing = false; }
 }
 setInterval(syncNow, 20000);
@@ -318,7 +324,7 @@ function renderBulk() {
   const b = (t, fn) => el('button', { onclick: fn }, t);
   const actions = state.view === 'trash'
     ? [b('Restore', () => { picked().forEach(restoreItem); state.select.clear(); render(); toast('Restored'); }),
-       b('Delete forever', () => { picked().forEach(removeItem); state.select.clear(); render(); })]
+       b('Delete forever', async () => { const n = picked().length; if (!n || !(await ask(`Delete ${n} item${n === 1 ? '' : 's'} forever? This cannot be undone.`, [], 'Delete'))) return; picked().forEach(removeItem); state.select.clear(); render(); })]
     : [b('★ Pin', () => { const ps = picked(); const pin = ps.some((i) => !i.pinned); ps.forEach((i) => (i.pinned = pin)); persist(); render(); }),
        b('# Tag', async () => { const v = await ask('Add a tag to the selected items', [{ key: 't', label: 'Tag' }], 'Add'); if (v?.t) { picked().forEach((i) => addTag(i, v.t.toLowerCase())); persist(); toast('Tag added'); } render(); }),
        b('Section', async () => { const id = await pickSection(); if (id) { picked().forEach((i) => setSection(i, id)); toast(`Moved to ${sectionById(id).name}`); } render(); }),
@@ -429,7 +435,7 @@ function render() {
   }
   if (state.view === 'spaces') {
     f.append(el('button', { className: 'pill', onclick: newSpace }, '+ Smart Collection'));
-    db.spaces.forEach((s) => f.append(el('span', { className: `chip${state.space === s.id ? ' on' : ''}`, onclick: () => { state.space = state.space === s.id ? null : s.id; render(); }, oncontextmenu: (e) => { e.preventDefault(); db.spaces = db.spaces.filter((x) => x !== s); state.space = null; persist(); render(); } }, `${s.name}  ·  ${s.rule}`)));
+    db.spaces.forEach((s) => f.append(el('span', { className: `chip${state.space === s.id ? ' on' : ''}`, onclick: () => { state.space = state.space === s.id ? null : s.id; render(); }, oncontextmenu: async (e) => { e.preventDefault(); if (!(await ask(`Delete the collection "${s.name}"?`, [], 'Delete'))) return; /* its items are not touched */ db.spaces = db.spaces.filter((x) => x !== s); db.deleted['space:' + s.id] = Date.now(); state.space = null; persist(); render(); } }, `${s.name}  ·  ${s.rule}`)));
     if (!state.space) { grid.append(el('p', { className: 'meta', style: 'padding:20px' }, 'Collections auto-collect everything matching their rule (keywords, tags, or dates like "last month"). Click to open, right-click to delete.')); return; }
   }
   if (state.view === 'tags') {
@@ -571,7 +577,7 @@ async function openSettings() {
         btn('Remove duplicate links', () => { const n = cleanDuplicates(); closeModal(); toast(n ? `${n} duplicate${n === 1 ? '' : 's'} moved to Trash` : 'No duplicates found'); }),
         btn('Free up space', async () => { const c = await window.mind.cleanupMedia('count'); if (!c.files) return toast('No unused pictures or PDFs'); const r = await window.mind.cleanupMedia('remove'); if (!r.cancelled) toast(`Removed ${r.files} unused file${r.files === 1 ? '' : 's'} (${fmtBytes(r.bytes)})`); }))),
     sec('Backup', el('div', { className: 'row' },
-      btn('Export…', async () => { if (await window.mind.exportBackup(db)) toast('Backup saved'); }),
+      btn('Export…', async () => { const r = await window.mind.exportBackup(db); if (r) toast(r.folder ? `Backup saved. Keep the folder "${r.folder}" next to the file: it holds your pictures and PDFs` : 'Backup saved'); }),
       btn('Import…', async () => { const d = await window.mind.importBackup(); if (d && mergeRemote(d)) { persist(); closeModal(); toast('Imported'); } else toast('Nothing to import'); }))),
     el('div', { className: 'row' }, btn('Done', closeModal, false))));
   openOverlay(modal);

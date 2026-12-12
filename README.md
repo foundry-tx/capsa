@@ -128,15 +128,17 @@ to a GitHub release.
 
 ## Your data
 
-Images and PDFs are stored as files in `Documents/Capsa/media` (the database holds only references). The JSON
-backup export includes images but not PDFs, so back that folder up too, or use the sync folder, which copies it.
+Images and PDFs are stored as files in the `media` folder of your library (the database holds only references).
+A backup made with **Export** is a `.json` file plus a folder beside it, named like the file and ending `-files`, with every picture and
+PDF the list uses. Keep the two together. (Older backups with pictures inside the `.json` still import.)
 
-The database lives at `Documents/Capsa/capsa.db`, with daily backups in `Documents/Capsa/backups`. It is never part of
-this repository. If you used this app when it was called Mindspace, your existing `Documents/Mindspace` folder is
-found and used as it is; nothing is moved or renamed.
+The library is normally `Documents/Capsa` (database `capsa.db`, snapshots in `backups`, at most one an hour plus one before any large delete).
+If your Documents folder is inside OneDrive, Dropbox or a similar service, a **new** library is created in Capsa's own data folder
+instead (open Settings to see the exact path). It is never part of this repository. If you used this app when it was called Mindspace,
+your existing `Documents/Mindspace` folder is found and used as it is; nothing is moved or renamed.
 
-**Do not put the data folder inside a folder that a cloud service syncs live (for example OneDrive's `Documents`
-on Windows).** Syncing an open database file can corrupt it. Use the built-in sync folder feature instead.
+**Do not put a library inside a folder that a cloud service syncs live.** Syncing an open database file can corrupt it. Use the built-in
+sync folder feature instead. (iCloud's "Desktop & Documents" keeps the normal path, so Capsa cannot tell; turn it off for this folder if you use it.)
 
 **What leaves your computer:**
 
@@ -166,14 +168,26 @@ independently audited, and no software can promise to be unhackable. Please repo
 
 ## Known limitations
 
-This is an early alpha. The findings of a test pass, and which of them are fixed, are in [TEST_REPORT.md](TEST_REPORT.md). What is still true:
+This is an early alpha. The findings of the two test passes, and which of them are fixed, are in [TEST_REPORT.md](TEST_REPORT.md). What is still true:
 
-- Automatic tags, section sorting and code detection are heuristics (rules of thumb) and sometimes wrong. Check them.
-- Search is ranked keyword search with related words and tolerance for small typos. It is not a language model and does not understand meaning.
-- The whole library is loaded into memory at start-up. It stays responsive at tens of thousands of items, but there is a one-time pause of about a second the first time the search index is built.
-- Search does not use a database full-text index, so very large libraries (hundreds of thousands of items) will be slow.
+- **No automatic updates, and the apps are not signed.** You have to download new versions yourself. Windows will show a SmartScreen warning,
+  and a recent Mac will refuse the app until you allow it in System Settings, Privacy & Security.
+- **Sync is "last edit wins".** If the same item is changed on two computers before they sync, the newer edit replaces the other one.
+  Collections you delete stay deleted, but renaming a collection does not travel between computers. The sync folder is read and written
+  by Capsa only when something changed, but a cloud service still has to upload the whole file each time.
+- **Keep the library out of a cloud-synced folder.** New libraries are created in a local folder when your Documents folder is synced by
+  OneDrive, iCloud or Dropbox, because syncing a live database file can corrupt it. A library you already have keeps its place.
+- **Backups are two things:** the `.json` file and the folder named `...-files` beside it (pictures and PDFs). Keep them together.
+- **The AI key** is stored with the system's secure storage. On Linux that needs GNOME Keyring or KWallet; without one Capsa refuses to store it.
+- **Links to your own network** (localhost, 192.168.x.x, a NAS, a router) are saved as plain links and are never fetched, so they have no title or thumbnail.
+- Automatic tags, section sorting and code detection are heuristics (rules of thumb) and sometimes wrong. Check them. Scripts written without
+  spaces (Chinese, Japanese, Thai) are searchable but get no automatic tags, and sections and date words in search are English only.
+- Search is ranked keyword search with related words and tolerance for small typos. It ignores accents and capitals in any language.
+  It is not a language model and does not understand meaning.
+- The whole library is loaded into memory at start-up. It stays responsive at tens of thousands of items (measured at 20,000), but there is
+  no database full-text index, so libraries of hundreds of thousands of items will be slow. Pictures are shown at full size, not as thumbnails.
 - Keyboard and screen-reader support are much better than they were but have not been checked with a real screen reader.
-- Only the Windows, Linux and Mac desktop builds are planned. The apps are unsigned.
+- If something goes wrong, details are written to `capsa.log` in the app's settings folder.
 
 ## Tests
 
@@ -181,7 +195,7 @@ This is an early alpha. The findings of a test pass, and which of them are fixed
 npm test
 ```
 
-Runs the automated checks (about 60): the web-page reader against hostile pages, data validation, backups and recovery,
+Runs the automated checks (about 70): the web-page reader against hostile pages, data validation, backups and recovery,
 importers, search date words, reminders, Markdown and the code detector. They run on Node's built-in test runner and
 need nothing installed.
 

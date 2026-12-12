@@ -25,9 +25,9 @@ test('timestamps are repaired', () => {
   assert.ok(Number.isFinite(sanitizeItem(good({ created: undefined, updated: undefined }), opts).created));
 });
 test('wrong-typed fields are dropped and huge strings are cut', () => {
-  const it = sanitizeItem(good({ title: 5, summary: { a: 1 }, text: 'x'.repeat(5e6), ocr: 'y'.repeat(1e6) }), opts);
+  const it = sanitizeItem(good({ title: 5, summary: { a: 1 }, text: 'x'.repeat(31e6), ocr: 'y'.repeat(11e6) }), opts);
   assert.strictEqual(it.title, undefined); assert.strictEqual(it.summary, undefined);
-  assert.strictEqual(it.text.length, 2e6); assert.strictEqual(it.ocr.length, 3e5);
+  assert.strictEqual(it.text.length, 30e6, 'only far past anything a person saves'); assert.strictEqual(it.ocr.length, 10e6);
 });
 test('unsafe links and remote images are removed', () => {
   assert.strictEqual(sanitizeItem(good({ url: 'javascript:alert(1)' }), opts).url, undefined);

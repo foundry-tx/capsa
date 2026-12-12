@@ -147,4 +147,20 @@ function ldBlocks(html, max = 20) {
   return out;
 }
 
-module.exports = { decode, attrs, meta, metaMap, titleOf, readerText, ldBlocks, lowerAscii };
+
+// Turns the bytes of a web page into text using the page's own character set (header, byte-order mark or <meta>), the way a browser does.
+// Without this, any page that is not UTF-8 (older Japanese, Russian, Chinese and Western European sites) is read as garbage.
+function decodeHtml(buf, contentType = '') {
+  const clean = (v) => String(v || '').trim().replace(/^["']+|["']+$/g, '').toLowerCase();
+  let label = '';
+  if (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) label = 'utf-8';
+  else if (buf[0] === 0xff && buf[1] === 0xfe) label = 'utf-16le';
+  else if (buf[0] === 0xfe && buf[1] === 0xff) label = 'utf-16be';
+  if (!label) { const m = /charset\s*=\s*["']?([\w.:-]+)/i.exec(String(contentType)); if (m) label = clean(m[1]); }
+  if (!label) { const m = /<meta[^>]{0,300}?charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(buf.subarray(0, 4096).toString('latin1')); if (m) label = clean(m[1]); }
+  const tryLabel = (l, fatal) => { try { return new TextDecoder(l, { fatal }).decode(buf); } catch { return null; } };
+  if (label) { const t = tryLabel(label, false); if (t != null) return t; }
+  return tryLabel('utf-8', true) ?? tryLabel('windows-1252', false) ?? buf.toString('utf8'); // no declared set: UTF-8 if it is valid UTF-8, otherwise the old Western default
+}
+
+module.exports = { decodeHtml, decode, attrs, meta, metaMap, titleOf, readerText, ldBlocks, lowerAscii };

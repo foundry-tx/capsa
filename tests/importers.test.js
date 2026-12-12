@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { parseBookmarks, scan } = require('../importers');
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'capsa-imp-'));
+const tmp = require('./helpers/tmp');
 const media = { put: () => 'mind-media://f/x.png' };
 
 test('bookmarks: nested folders become tags, entities decoded, javascript: links dropped', () => {

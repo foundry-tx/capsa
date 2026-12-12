@@ -7,7 +7,9 @@ const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
 // Longest allowed text for each known field (anything else is capped at LIMIT_DEFAULT).
-const LIMITS = { text: 2e6, ocr: 3e5, pdfText: 3e6, article: 6e5, summary: 2e4, memo: 1e5, title: 2000, url: 4000, image: 45e6 };
+// These caps only exist so a hostile file cannot fill memory. They must stay far above anything a person really saves
+// (a whole book is about 1 million characters, a 1,000-page PDF about 3 million), because the cut-off text is lost for good.
+const LIMITS = { text: 30e6, ocr: 10e6, pdfText: 60e6, article: 3e6, summary: 1e5, memo: 5e6, title: 5000, url: 8000, image: 45e6 };
 const LIMIT_DEFAULT = 4000;
 const STRING_FIELDS = ['title', 'text', 'url', 'image', 'summary', 'memo', 'ocr', 'pdfText', 'article', 'site', 'author', 'published', 'kind', 'section', 'imageKind', 'pdfKind', 'isbn', 'localPath'];
 const NUMBER_FIELDS = ['width', 'height', 'readMin', 'remindAt', 'unlockAt', 'seen', 'later', 'readDone']; // later / readDone are timestamps

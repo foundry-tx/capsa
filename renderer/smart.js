@@ -116,20 +116,24 @@ async function queryVecs(q) {
   return out;
 }
 let smartHits = { q: '', map: new Map(), seq: 0 }, _smartTimer = 0, _seq = 0;
+async function smartMatch(q) { // id -> how good a match (about 1 = clear), for the picture and note vectors learned so far
+  const qv = await queryVecs(q);
+  const clipScored = [], miniScored = [];
+  for (const it of db.items) {
+    if (it.trashed) continue; const d = decodedVec(it); if (!d) continue;
+    if (d.c) { let s = -1; for (const v of qv.clip) s = Math.max(s, SmartCore.cosine(v, d.c)); clipScored.push([it.id, s]); }
+    if (d.t) { let s = -1; for (const v of qv.mini) s = Math.max(s, SmartCore.cosine(v, d.t)); miniScored.push([it.id, s]); }
+  }
+  const map = new Map(); // picture and note matches share one scale so they can be ranked together
+  for (const [id, s] of SmartCore.pick(clipScored, { floor: 0.25, margin: 0.05, z: 3.5 })) map.set(id, s / 0.3);
+  for (const [id, s] of SmartCore.pick(miniScored, { floor: 0.4, margin: 0.14 })) map.set(id, Math.max(map.get(id) || 0, s / 0.7));
+  return map;
+}
 async function runSmart(q) {
   const mine = ++_seq;
   try {
-    const known = db.items.some((it) => !it.trashed && vecOk(it)); if (!known) return;
-    const qv = await queryVecs(q);
-    const clipScored = [], miniScored = [];
-    for (const it of db.items) {
-      if (it.trashed) continue; const d = decodedVec(it); if (!d) continue;
-      if (d.c) { let s = -1; for (const v of qv.clip) s = Math.max(s, SmartCore.cosine(v, d.c)); clipScored.push([it.id, s]); }
-      if (d.t) { let s = -1; for (const v of qv.mini) s = Math.max(s, SmartCore.cosine(v, d.t)); miniScored.push([it.id, s]); }
-    }
-    const map = new Map(); // id -> how good (about 1 = a clear match), so picture and note matches can be ranked together
-    for (const [id, s] of SmartCore.pick(clipScored, { floor: 0.245, margin: 0.05, z: 2.8 })) map.set(id, s / 0.3);
-    for (const [id, s] of SmartCore.pick(miniScored, { floor: 0.4, margin: 0.14 })) map.set(id, Math.max(map.get(id) || 0, s / 0.7));
+    if (!db.items.some((it) => !it.trashed && vecOk(it))) return;
+    const map = await smartMatch(q);
     if (mine !== _seq) return; // the search box changed while we were thinking
     smartHits = { q, map, seq: mine };
     if (state.query === q) render();

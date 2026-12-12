@@ -30,7 +30,10 @@ branding or assets.
 - Tag manager: rename a tag, merge two tags, or remove one everywhere
 - Find similar: pictures that look alike first, then items about the same things
 - Sort (newest, oldest, A to Z, recently opened) and small, medium or large cards
-- Smart Collections that auto-collect items by rule
+- Smart Collections that auto-collect items by rule. With smart search on they also gather things by meaning, so a collection
+  called "puppy" can hold your dog photos, and it keeps filling as you save. **Suggest collections** (in the Collections view) looks
+  for groups of look-alike pictures and notes about the same thing in your library and offers them; nothing is created until you press Add.
+  Related items blend meaning and appearance, not only shared words.
 - Pinned items, Rediscover (resurfaces old items), Moodboards
 - `[[wiki links]]` with backlinks, a Markdown preview (headings, bullet and numbered lists, checkboxes, quotes, code blocks, tables, links, bold, italic, strikethrough), related items
 - Trash with 30-day restore, multi-select bulk actions, command palette (`Ctrl+K`)
@@ -193,6 +196,9 @@ This is an early alpha. The findings of the two test passes, and which of them a
 - **Links to your own network** (localhost, 192.168.x.x, a NAS, a router) are saved as plain links and are never fetched, so they have no title or thumbnail.
 - Automatic tags, section sorting and code detection are heuristics (rules of thumb) and sometimes wrong. Check them. Scripts written without
   spaces (Chinese, Japanese, Thai) are searchable but get no automatic tags, and sections and date words in search are English only.
+- **Suggested collections are rough.** Picture groups are named from about 150 everyday subjects, so an unusual group may get a nearby
+  name (a car photo once came out as "3d render"). Note groups are named from their common words and can be clumsy. Groups need at least
+  four similar items, and note themes work best with several notes per topic. The match thresholds were tuned on a few dozen photos.
 - **Smart search is a helper, not an oracle.** Without it, search is ranked keyword search with related words and tolerance for small
   typos (it ignores accents and capitals in any language). With it, pictures and notes are also matched by meaning, but it can miss
   things and can show a loosely related item; it only shows a match when one clearly stands out. CLIP understands English best, and

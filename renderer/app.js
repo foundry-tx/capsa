@@ -435,8 +435,9 @@ function render() {
   }
   if (state.view === 'spaces') {
     f.append(el('button', { className: 'pill', onclick: newSpace }, '+ Smart Collection'));
+    if (typeof suggestButton === 'function') f.append(suggestButton());
     db.spaces.forEach((s) => f.append(el('span', { className: `chip${state.space === s.id ? ' on' : ''}`, onclick: () => { state.space = state.space === s.id ? null : s.id; render(); }, oncontextmenu: async (e) => { e.preventDefault(); if (!(await ask(`Delete the collection "${s.name}"?`, [], 'Delete'))) return; /* its items are not touched */ db.spaces = db.spaces.filter((x) => x !== s); db.deleted['space:' + s.id] = Date.now(); state.space = null; persist(); render(); } }, `${s.name}  ·  ${s.rule}`)));
-    if (!state.space) { grid.append(el('p', { className: 'meta', style: 'padding:20px' }, 'Collections auto-collect everything matching their rule (keywords, tags, or dates like "last month"). Click to open, right-click to delete.')); return; }
+    if (!state.space) { grid.append(el('p', { className: 'meta', style: 'padding:20px' }, 'Collections auto-collect everything matching their rule (keywords, tags, or dates like "last month"). With smart search on, they also gather things by meaning, and "Suggest collections" finds themes in your library. Click to open, right-click to delete.')); return; }
   }
   if (state.view === 'tags') {
     const counts = {}; live().forEach((i) => i.tags?.forEach((t) => (counts[t] = (counts[t] || 0) + 1)));

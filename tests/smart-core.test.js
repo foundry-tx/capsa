@@ -54,3 +54,32 @@ test('stored vectors pass the item sanitizer, and junk does not blow up', () => 
   assert.equal(huge.vec, undefined); // far too big to be a real vector: dropped
 });
 test('the text hash is stable and tells texts apart', () => { assert.equal(C.hash('hello'), C.hash('hello')); assert.notEqual(C.hash('hello'), C.hash('hellp')); assert.ok(C.hash('') >= 0); });
+
+// ---- themes (suggested collections)
+const rng = (seed) => () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+const blob = (dir, noise, r, dim = 32) => Int8Array.from({ length: dim }, (_, i) => Math.round(dir[i] * 100 + (r() - 0.5) * noise));
+test('clustering finds the groups, drops stragglers and keeps order stable', () => {
+  const r = rng(7), dim = 32, dirs = [0, 1, 2].map((k) => Array.from({ length: dim }, (_, i) => (i % 3 === k ? 1 : 0)));
+  const vecs = [];
+  for (let k = 0; k < 3; k++) for (let j = 0; j < [9, 6, 5][k]; j++) vecs.push(blob(dirs[k], 30, r));
+  for (let j = 0; j < 4; j++) vecs.push(Int8Array.from({ length: dim }, () => Math.round((r() - 0.5) * 200))); // unrelated noise
+  const out = C.cluster(vecs, { thr: 0.8, minSize: 4 });
+  assert.deepEqual(out.map((c) => c.ids.length), [9, 6, 5]);                                   // three themes, biggest first, noise left out
+  assert.deepEqual(out[0].ids, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(C.cluster(vecs, { thr: 0.8, minSize: 4 }).map((c) => c.ids), out.map((c) => c.ids)); // same input, same answer
+  assert.equal(C.cluster(vecs, { thr: 0.8, minSize: 10 }).length, 0);                          // nothing big enough
+});
+test('clustering copes with empty, single and all-zero input', () => {
+  assert.deepEqual(C.cluster([], { thr: 0.8 }), []);
+  assert.deepEqual(C.cluster([Int8Array.from([100, 0, 0, 0])], { thr: 0.8, minSize: 1 }).map((c) => c.ids), [[0]]);
+  assert.deepEqual(C.cluster([new Int8Array(8)], { thr: 0.8, minSize: 1 }), []); // a vector of zeros points nowhere, so it joins no theme
+  assert.doesNotThrow(() => C.cluster(Array.from({ length: 6 }, () => new Int8Array(8)), { thr: 0.8, minSize: 2 }));
+  const same = Array.from({ length: 12 }, () => Int8Array.from([100, 0, 0, 0]));
+  assert.equal(C.cluster(same, { thr: 0.8, minSize: 4, maxClusters: 1 })[0].ids.length, 12);   // the cluster cap never loses items
+});
+test('a theme is named by the closest names, and only if one really fits', () => {
+  const names = ['dog', 'car', 'tree'], vecs = [Int8Array.from([100, 0, 0]), Int8Array.from([0, 100, 0]), Int8Array.from([0, 0, 100])];
+  assert.deepEqual(C.nearestNames(C.toUnit(Int8Array.from([90, 10, 0])), vecs, names).map((x) => x[0]), ['dog']);
+  assert.deepEqual(C.nearestNames(C.toUnit(Int8Array.from([70, 70, 0])), vecs, names).map((x) => x[0]).sort(), ['car', 'dog']); // a tie names both
+  assert.deepEqual(C.nearestNames(C.toUnit(Int8Array.from([1, 1, 1])), vecs, names, 2, 0.9), []);                              // nothing fits well enough
+});

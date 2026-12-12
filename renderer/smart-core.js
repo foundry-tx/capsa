@@ -53,14 +53,39 @@
     let best = -1, sum = 0; for (const [, s] of scored) { if (s > best) best = s; sum += s; }
     if (best < floor) return new Map();
     if (z && scored.length >= 15) { // the best match must also stand out from the rest of the library, not just clear a fixed bar
-      const mean = sum / scored.length; let v = 0; for (const [, s] of scored) v += (s - mean) ** 2;
-      const sd = Math.sqrt(v / scored.length) || 1e-9;
-      if ((best - mean) / sd < z) return new Map();
+      // median and MAD, not mean and spread: a handful of look-alike photos (six shots of the same dog) must not hide each other
+      const a = scored.map(([, s]) => s).sort((x, y) => x - y), med = a[a.length >> 1];
+      const dev = a.map((x) => Math.abs(x - med)).sort((x, y) => x - y), mad = 1.4826 * dev[dev.length >> 1] || 1e-9;
+      if ((best - med) / mad < z) return new Map();
     }
     const keep = scored.filter(([, s]) => s >= Math.max(floor, best - margin)).sort((a, b) => b[1] - a[1]).slice(0, max);
     return new Map(keep);
   }
 
-  const api = { toB64, fromB64, cosine, hash, goodVec, buildSpell, cost, suggest, fixQuery, pick };
+
+  // ---- themes: group vectors that point the same way. Greedy "leader" clustering, then one tidy-up pass. No k to guess, deterministic.
+  const toUnit = (a) => { const f = new Float32Array(a.length); let n = 0; for (let i = 0; i < a.length; i++) { f[i] = a[i]; n += a[i] * a[i]; } n = Math.sqrt(n) || 1; for (let i = 0; i < f.length; i++) f[i] /= n; return f; };
+  const dotF = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+  function cluster(vecs, { thr, minSize = 4, maxClusters = 400 }) {
+    if (!vecs.length) return [];
+    const F = vecs.map(toUnit), dim = F[0].length, C = [];
+    const nearest = (f) => { let best = -1, bs = -2; for (let j = 0; j < C.length; j++) { const s = dotF(f, C[j].cen); if (s > bs) { bs = s; best = j; } } return [best, bs]; };
+    const refresh = (c) => { let n = 0; for (let i = 0; i < dim; i++) n += c.sum[i] * c.sum[i]; n = Math.sqrt(n) || 1; for (let i = 0; i < dim; i++) c.cen[i] = c.sum[i] / n; };
+    for (let i = 0; i < F.length; i++) {
+      const [j, s] = C.length ? nearest(F[i]) : [-1, -2];
+      if (j >= 0 && (s >= thr || C.length >= maxClusters)) { const c = C[j]; for (let k = 0; k < dim; k++) c.sum[k] += F[i][k]; refresh(c); }
+      else { const c = { sum: Float32Array.from(F[i]), cen: Float32Array.from(F[i]) }; C.push(c); }
+    }
+    const out = C.map((c) => ({ ids: [], sum: new Float32Array(dim), cen: c.cen })); // centroids are settled now: put every item with its nearest one
+    for (let i = 0; i < F.length; i++) { const [j, s] = nearest(F[i]); if (j >= 0 && s >= thr * 0.97) { out[j].ids.push(i); for (let k = 0; k < dim; k++) out[j].sum[k] += F[i][k]; } }
+    return out.filter((c) => c.ids.length >= minSize).map((c) => { refresh(c); return { ids: c.ids, centroid: c.cen }; }).sort((a, b) => b.ids.length - a.ids.length);
+  }
+  // The names (from a list) whose vectors lie closest to a direction, e.g. "dog" for a cluster of dog photos.
+  function nearestNames(centroid, nameVecs, names, n = 2, floor = 0.2) {
+    const sc = names.map((nm, i) => [nm, dotF(centroid, toUnit(nameVecs[i]))]).sort((a, b) => b[1] - a[1]);
+    return sc.filter(([, s], i) => s >= floor && (i === 0 || s >= sc[0][1] - 0.02)).slice(0, n);
+  }
+
+  const api = { cluster, nearestNames, toUnit, toB64, fromB64, cosine, hash, goodVec, buildSpell, cost, suggest, fixQuery, pick };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SmartCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

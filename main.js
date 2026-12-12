@@ -11,6 +11,13 @@ const ocr = require('./ocr');
 const { pathToFileURL, fileURLToPath } = require('url');
 const { parseLd, parseVideo, parsePrice, parseAuthorDate, readingMinutes, videoFromUrl, VIDEO_FILE } = require('./detect-web');
 
+// The app used to be called Mindspace. If settings from that version exist (sync folder, encrypted AI key), keep using them
+// instead of starting over. Must run before the app is ready.
+try {
+  const base = app.getPath('appData'), old = path.join(base, 'Mindspace');
+  if (!fs.existsSync(path.join(base, 'Capsa')) && fs.existsSync(old)) app.setPath('userData', old);
+} catch { /* fresh install: use the default location */ }
+
 
 /* =====================================================================
    Security. The window is locked to the app's own page, only that page can talk to the main process,
@@ -29,12 +36,8 @@ for (const kind of ['handle', 'on']) { // every command is refused unless it com
   });
 }
 const httpUrl = (u) => { try { const x = new URL(String(u)); return x.protocol === 'http:' || x.protocol === 'https:' ? x : null; } catch { return null; } };
-// Which browser opens links: Comet when it is installed (the default), the system's default browser, or a program you pick.
+// Which browser opens links: the system's default browser, or a program you pick.
 const IS_MAC = process.platform === 'darwin', IS_WIN = process.platform === 'win32';
-const cometExe = () => (IS_WIN
-  ? [path.join(process.env.LOCALAPPDATA || '', 'Perplexity', 'Comet', 'Application', 'comet.exe'), path.join(process.env.ProgramFiles || '', 'Perplexity', 'Comet', 'Application', 'comet.exe')]
-  : IS_MAC ? ['/Applications/Comet.app', path.join(app.getPath('home'), 'Applications', 'Comet.app')] : [])
-  .find((p) => { try { return IS_MAC ? fs.statSync(p).isDirectory() : fs.statSync(p).isFile(); } catch { return false; } }) || '';
 // A browser you pick must be a real program: an .exe on Windows, an .app on a Mac, an executable file on Linux.
 const validExe = (p) => {
   try {
@@ -46,10 +49,9 @@ const validExe = (p) => {
   } catch { return false; }
 };
 function browserChoice() {
-  const s = readSettings(), mode = ['auto', 'system', 'custom'].includes(s.browser) ? s.browser : 'auto';
-  if (mode === 'system') return { mode, exe: '' };
-  if (mode === 'custom' && validExe(s.browserPath)) return { mode, exe: s.browserPath };
-  return { mode: mode === 'custom' ? 'auto' : mode, exe: cometExe() };
+  const s = readSettings();
+  if (s.browser === 'custom' && validExe(s.browserPath)) return { mode: 'custom', exe: s.browserPath };
+  return { mode: 'system', exe: '' }; // 'auto' (an older setting) and anything unknown mean the system default
 }
 function safeOpenExternal(url) { // only web links ever reach the operating system (never file:, smb:, ms-*: or program links)
   const u = httpUrl(url); if (!u || u.href.length > 4096) return false;
@@ -84,7 +86,7 @@ const readCapped = async (res, max, truncate = false) => { // reads a download, 
   return Buffer.concat(chunks);
 };
 const FETCH_MS = 25000;
-const UA = { 'user-agent': 'Mozilla/5.0 Mindspace/1.0' };
+const UA = { 'user-agent': 'Mozilla/5.0 Capsa/1.0' };
 // Data arriving from a sync folder or a backup file is checked before the app trusts it.
 const SAFE_IMAGE = /^(mind-media:\/\/f\/[\w.-]+|data:image\/[\w+.-]+;base64,|https?:\/\/)/i;
 function cleanData(d) {
@@ -123,11 +125,14 @@ const modelDir = path.join(__dirname, 'renderer', 'vendor', 'human', 'models');
 // Only files you picked or dropped are served, and only if they are real video files.
 const localVideos = new Map();
 
-// Your data lives in Documents\Mindspace\mindspace.db, outside the app folder,
-// so updating, moving or reinstalling the app never touches it.
+// Your data lives in Documents/Capsa, outside the app folder, so updating, moving or reinstalling the app never touches it.
+// The app used to be called Mindspace: a library that already exists in Documents/Mindspace keeps being used as it is.
 let store, media;
-const dataDir = () => path.join(app.getPath('documents'), 'Mindspace');
-const dbFile = () => path.join(dataDir(), 'mindspace.db');
+const dataDir = () => {
+  const docs = app.getPath('documents'), fresh = path.join(docs, 'Capsa'), old = path.join(docs, 'Mindspace');
+  return !fs.existsSync(fresh) && fs.existsSync(old) ? old : fresh;
+};
+const dbFile = () => (store ? store.file : path.join(dataDir(), 'capsa.db'));
 
 // Window controls and background follow the saved theme from the very first frame (no light flash in dark mode).
 const themeColors = (dark) => (dark ? { color: '#111214', symbolColor: '#f3f3f4' } : { color: '#F9FAFC', symbolColor: '#000000' });
@@ -135,7 +140,7 @@ function createWindow() {
   let dark = false; try { dark = store.theme() === 'dark'; } catch { /* first run */ }
   const win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 760, minHeight: 520,
-    backgroundColor: dark ? '#111214' : '#F9FAFC', title: 'Mindspace', autoHideMenuBar: true,
+    backgroundColor: dark ? '#111214' : '#F9FAFC', title: 'Capsa', autoHideMenuBar: true,
     icon: path.join(__dirname, 'build', IS_WIN ? 'icon.ico' : 'icon.png'),
     titleBarStyle: 'hidden',
     // Mac keeps its own red/yellow/green buttons (placed inside the top bar); Windows and Linux draw themed controls on the right.
@@ -227,12 +232,16 @@ ipcMain.handle('web:fetch', async (_e, url) => {
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } };
 const writeSettings = (s) => fs.writeFileSync(settingsFile(), JSON.stringify(s));
-const syncPath = () => { const d = readSettings().syncDir; return d && path.join(d, 'mindspace-sync.json'); };
+const syncPath = () => { // a sync file made under the old name keeps being used, so devices on older versions stay in step
+  const d = readSettings().syncDir; if (!d) return d;
+  const old = path.join(d, 'mindspace-sync.json'), fresh = path.join(d, 'capsa-sync.json');
+  return fs.existsSync(old) && !fs.existsSync(fresh) ? old : fresh;
+};
 
 ipcMain.handle('settings:get', () => {
   const s = readSettings();
   const b = browserChoice();
-  return { syncDir: s.syncDir || '', hasKey: !!s.aiKey, dbPath: dbFile(), browser: { mode: b.mode, exe: b.exe, comet: !!cometExe(), custom: s.browserPath || '' } };
+  return { syncDir: s.syncDir || '', hasKey: !!s.aiKey, dbPath: dbFile(), browser: { mode: b.mode, exe: b.exe, custom: s.browserPath || '' } };
 });
 ipcMain.handle('settings:setKey', (_e, key) => {
   const s = readSettings();
@@ -270,13 +279,13 @@ ipcMain.handle('sync:push', (_e, data) => {
   fs.writeFileSync(p + '.tmp', JSON.stringify(data)); fs.renameSync(p + '.tmp', p); return true;
 });
 ipcMain.handle('backup:export', async (_e, data) => {
-  const r = await dialog.showSaveDialog({ defaultPath: 'mindspace-backup.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
+  const r = await dialog.showSaveDialog({ defaultPath: 'capsa-backup.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (r.canceled) return false;
   const full = { ...data, items: (data.items || []).map((i) => (i.image ? { ...i, image: media.toDataUrl(i.image) } : i)) }; // self-contained backup
   fs.writeFileSync(r.filePath, JSON.stringify(full)); return true;
 });
 ipcMain.handle('media:put', (_e, dataUrl) => media.putDataUrl(dataUrl));
-// Text recognition runs here, in the background, on a file Mindspace itself stored. Nothing leaves the computer.
+// Text recognition runs here, in the background, on a file Capsa itself stored. Nothing leaves the computer.
 ipcMain.handle('ocr:run', async (_e, url) => {
   const file = media.path(String(url).replace(/^mind-media:\/\/f\//, ''));
   if (!file || !fs.existsSync(file) || /\.svg$/i.test(file)) return { ok: false };
@@ -298,7 +307,7 @@ ipcMain.handle('pdf:add', async (_e, p) => {
 // Open in the computer's own PDF app, under its real name (our stored copy is named by content).
 ipcMain.handle('pdf:open', async (_e, { url, name }) => {
   const f = mediaFile(url, /\.pdf$/i); if (!f) return 'The PDF file was not found.';
-  const dir = path.join(app.getPath('temp'), 'Mindspace-open'); fs.mkdirSync(dir, { recursive: true });
+  const dir = path.join(app.getPath('temp'), 'Capsa-open'); fs.mkdirSync(dir, { recursive: true });
   const safe = (String(name || 'document.pdf').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/(\.pdf)?$/i, '.pdf')).slice(0, 120);
   const copy = path.join(dir, safe); try { fs.copyFileSync(f, copy); return shell.openPath(copy); } catch { return shell.openPath(f); }
 });
@@ -388,7 +397,7 @@ function startServices() {
   });
 }
 
-// One Mindspace at a time: a second launch just brings the first window forward
+// One Capsa at a time: a second launch just brings the first window forward
 // (two instances would fight over the database).
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();

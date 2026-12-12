@@ -1,5 +1,5 @@
 // Builds the desktop app for one system:  node scripts/package.js win | linux | mac  [--arch=x64,arm64]
-// Output goes to dist/Mindspace-<system>-<arch>/, then the app is sealed by harden.js.
+// Output goes to dist/Capsa-<system>-<arch>/, then the app is sealed by harden.js.
 const path = require('path');
 const cp = require('child_process');
 const pk = require('@electron/packager');
@@ -20,16 +20,16 @@ const root = path.join(__dirname, '..');
 
 (async () => {
   const out = await packager({
-    dir: root, name: 'Mindspace', platform: t.platform, arch, out: path.join(root, 'dist'), overwrite: true,
-    icon: path.join(root, t.icon), appCopyright: 'Mindspace', asar: true,
+    dir: root, name: 'Capsa', platform: t.platform, arch, out: path.join(root, 'dist'), overwrite: true,
+    icon: path.join(root, t.icon), appCopyright: 'Capsa', asar: true,
     // Kept out of the app: build output, tooling, the Mac/Windows-only icon files, the extension's signing key, git and editor folders.
-    ignore: [/^\/(dist|scripts|build\/icon[.](ico|icns)|extension[.](pem|crx)|[.]git|[.]github|[.]claude)(\/|$)/],
-    appBundleId: 'app.mindspace.desktop', appCategoryType: 'public.app-category.productivity',
+    ignore: [/^\/(dist|scripts|build\/icon[.](ico|icns)|[.]git|[.]github|[.]claude|[.]specify)(\/|$)/],
+    appBundleId: 'app.capsa.desktop', appCategoryType: 'public.app-category.productivity',
   });
   for (const dir of out) {
-    const app = t.platform === 'win32' ? path.join(dir, 'Mindspace.exe')
-      : t.platform === 'darwin' ? path.join(dir, 'Mindspace.app')
-      : path.join(dir, 'Mindspace');
+    const app = t.platform === 'win32' ? path.join(dir, 'Capsa.exe')
+      : t.platform === 'darwin' ? path.join(dir, 'Capsa.app')
+      : path.join(dir, 'Capsa');
     await harden(app, t.platform);
     // A Mac app whose files were changed must be signed again or macOS refuses to open it. Ad-hoc signing ("-")
     // needs no Apple account; it can only run on a Mac.

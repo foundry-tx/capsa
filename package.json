@@ -1,9 +1,18 @@
 {
-  "name": "mindspace",
-  "productName": "Mindspace",
+  "name": "capsa",
+  "productName": "Capsa",
   "version": "1.0.0",
-  "description": "A private, local-first desktop mind for notes, bookmarks, images and ideas",
-  "author": "Mindspace",
+  "description": "A private, local-first desktop library for notes, bookmarks, images, PDFs and ideas",
+  "author": "Capsa contributors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/foundry-tx/mindspace.git"
+  },
+  "bugs": {
+    "url": "https://github.com/foundry-tx/mindspace/issues"
+  },
+  "homepage": "https://github.com/foundry-tx/mindspace#readme",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -12,7 +21,6 @@
     "package:linux": "node scripts/package.js linux",
     "package:mac": "node scripts/package.js mac"
   },
-  "license": "MIT",
   "devDependencies": {
     "@electron/fuses": "^2.1.3",
     "@electron/packager": "^18.4.4",

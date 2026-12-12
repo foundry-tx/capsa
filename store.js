@@ -1,4 +1,4 @@
-// Durable SQLite storage for Mindspace. One file, WAL journal, incremental writes,
+// Durable SQLite storage for Capsa. One file, WAL journal, incremental writes,
 // automatic daily backups, and recovery from the newest backup if the file is damaged.
 const { DatabaseSync } = require('node:sqlite');
 const fs = require('fs');
@@ -10,7 +10,9 @@ class Store {
   constructor(dir, legacyJson, media) {
     this.media = media;
     this.dir = dir;
-    this.file = path.join(dir, 'mindspace.db');
+    // A library made under the old name (mindspace.db) keeps its file name; new libraries are capsa.db.
+    this.base = fs.existsSync(path.join(dir, 'mindspace.db')) && !fs.existsSync(path.join(dir, 'capsa.db')) ? 'mindspace' : 'capsa';
+    this.file = path.join(dir, `${this.base}.db`);
     this.backupDir = path.join(dir, 'backups');
     fs.mkdirSync(this.backupDir, { recursive: true });
     this.db = this.open();
@@ -121,12 +123,12 @@ class Store {
     } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
 
-  backups() { return fs.readdirSync(this.backupDir).filter((f) => /^mindspace-.*\.db$/.test(f)).sort().reverse(); }
+  backups() { return fs.readdirSync(this.backupDir).filter((f) => /^(mindspace|capsa)-.*\.db$/.test(f)).sort().reverse(); }
 
   // One consistent snapshot per day (VACUUM INTO is safe while the app is running).
   backup() {
     try {
-      const name = `mindspace-${new Date().toISOString().slice(0, 10)}.db`;
+      const name = `${this.base}-${new Date().toISOString().slice(0, 10)}.db`;
       const target = path.join(this.backupDir, name);
       if (this.db.prepare('SELECT COUNT(*) n FROM items').get().n > 0) {
         // Refresh today's snapshot (written aside, then swapped in, so a crash never leaves a half-written backup).

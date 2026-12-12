@@ -4,8 +4,7 @@ dist/
 *.db-wal
 *.db-shm
 *.damaged-*
-.claude/
 
-# extension signing key and packed build (never publish the key)
-*.pem
-*.crx
+# local tooling, not part of the app
+.claude/
+.specify/

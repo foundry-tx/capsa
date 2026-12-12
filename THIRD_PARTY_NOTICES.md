@@ -1,0 +1,31 @@
+# Third-party notices
+
+Capsa is released under the MIT License (see `LICENSE`). It bundles and depends on the open-source components below.
+Their full license texts are in the [`licenses/`](licenses) folder and are shipped with every packaged build.
+
+| Component | Used for | License | Text |
+|---|---|---|---|
+| [Electron](https://www.electronjs.org/) (includes Chromium and Node.js) | The desktop shell | MIT (Chromium and its dependencies carry their own licenses, listed in `LICENSES.chromium.html` inside each packaged build) | [electron-MIT](licenses/electron-MIT.txt) |
+| [pdf.js](https://github.com/mozilla/pdf.js) | Reading PDFs (`renderer/vendor/pdfjs`) | Apache-2.0 | [pdfjs-Apache-2.0](licenses/pdfjs-Apache-2.0.txt) |
+| pdf.js standard fonts | PDF rendering | Foxit and Liberation licenses | [foxit](licenses/pdfjs-font-foxit.txt), [liberation](licenses/pdfjs-font-liberation.txt) |
+| pdf.js WebAssembly parts (OpenJPEG, JBIG2, QCMS, QuickJS) | PDF image decoding and scripting | Their own licenses, shipped next to the files in `renderer/vendor/pdfjs/wasm/` | `LICENSE_*` files in that folder |
+| [jsQR](https://github.com/cozmo/jsQR) | Reading QR codes in pictures | Apache-2.0 | [jsqr-Apache-2.0](licenses/jsqr-Apache-2.0.txt) |
+| [Tesseract.js](https://github.com/naptha/tesseract.js) | Offline text recognition (OCR) | Apache-2.0 | [tesseract.js-Apache-2.0](licenses/tesseract.js-Apache-2.0.txt) |
+| `@tesseract.js-data/eng` | English OCR language data | MIT (as declared by the package) | package metadata |
+| [Human](https://github.com/vladmandic/human) | Detecting people and objects in pictures | MIT | [human-MIT](licenses/human-MIT.txt) |
+| `@vladmandic/human-models` (BlazeFace, CenterNet) | Models for the above | MIT (as declared by the package) | [human-models-MIT](licenses/human-models-MIT.txt) |
+| Inter | Interface font | SIL Open Font License 1.1 | [font-inter](licenses/font-inter-OFL-1.1.txt) |
+| Newsreader | Reading font | SIL Open Font License 1.1 | [font-newsreader](licenses/font-newsreader-OFL-1.1.txt) |
+| Instrument Serif | Display font | SIL Open Font License 1.1 | [font-instrument-serif](licenses/font-instrument-serif-OFL-1.1.txt) |
+| Nunito Sans | Interface font | SIL Open Font License 1.1 | [font-nunito-sans](licenses/font-nunito-sans-OFL-1.1.txt) |
+| Caveat | Handwriting font | SIL Open Font License 1.1 | [font-caveat](licenses/font-caveat-OFL-1.1.txt) |
+
+Fonts come from the [Fontsource](https://fontsource.org/) packages; the Open Font License allows bundling and redistribution
+as long as the license text travels with the fonts, which is why it is included here.
+
+## Please double-check before a public release
+
+- The face and object **model files** (`renderer/vendor/human/models`) are declared MIT by the npm package. Confirm the
+  upstream licenses of the BlazeFace and CenterNet models themselves.
+- The English OCR language data is declared MIT by its package. Confirm against the upstream Tesseract data license.
+- Re-run a license scan (for example `npx license-checker --production`) whenever dependencies change.

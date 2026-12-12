@@ -60,7 +60,7 @@ function checkReminders() {
     it.reminded = true;
     const title = it.title || it.text?.slice(0, 60) || 'A saved item';
     toast(`⏰ ${title}`);
-    try { const n = new Notification('Mindspace reminder', { body: title }); n.onclick = () => { window.focus(); openItem(it); }; } catch { /* notifications unavailable: the in-app toast still shows */ }
+    try { const n = new Notification('Capsa reminder', { body: title }); n.onclick = () => { window.focus(); openItem(it); }; } catch { /* notifications unavailable: the in-app toast still shows */ }
   });
   persist(); render();
 }

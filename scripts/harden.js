@@ -21,6 +21,6 @@ function harden(app, platform, integrity = true) {
 module.exports = { harden };
 
 if (require.main === module) {
-  const exe = path.join(__dirname, '..', 'dist', 'Mindspace-win32-x64', 'Mindspace.exe');
+  const exe = path.join(__dirname, '..', 'dist', 'Capsa-win32-x64', 'Capsa.exe');
   harden(exe, 'win32', !process.argv.includes('--no-integrity')).catch((e) => { console.error('fuses failed:', e.message); process.exit(1); });
 }

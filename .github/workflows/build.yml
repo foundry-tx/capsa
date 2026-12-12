@@ -34,22 +34,22 @@ jobs:
       - name: Zip (Windows)
         if: matrix.target == 'win'
         shell: pwsh
-        run: Compress-Archive -Path dist/Mindspace-win32-x64 -DestinationPath Mindspace-windows-x64.zip
+        run: Compress-Archive -Path dist/Capsa-win32-x64 -DestinationPath Capsa-windows-x64.zip
       - name: Pack (Linux)
         if: matrix.target == 'linux'
-        run: tar -czf Mindspace-linux-x64.tar.gz -C dist Mindspace-linux-x64
+        run: tar -czf Capsa-linux-x64.tar.gz -C dist Capsa-linux-x64
       - name: Zip (Mac)
         if: matrix.target == 'mac'
         run: |
-          ditto -c -k --keepParent dist/Mindspace-darwin-arm64/Mindspace.app Mindspace-mac-apple-chip.zip
-          ditto -c -k --keepParent dist/Mindspace-darwin-x64/Mindspace.app Mindspace-mac-intel.zip
+          ditto -c -k --keepParent dist/Capsa-darwin-arm64/Capsa.app Capsa-mac-apple-chip.zip
+          ditto -c -k --keepParent dist/Capsa-darwin-x64/Capsa.app Capsa-mac-intel.zip
 
       - uses: actions/upload-artifact@v5
         with:
-          name: Mindspace-${{ matrix.target }}
-          path: Mindspace-*.*
+          name: Capsa-${{ matrix.target }}
+          path: Capsa-*.*
       - name: Attach to the release (version tags only)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: Mindspace-*.*
+          files: Capsa-*.*

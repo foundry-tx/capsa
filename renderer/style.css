@@ -7,12 +7,12 @@
 
 :root{
   --bg:#F9FAFC; --card:#fff; --text:#000; --muted:#7c7f86; --line:#E2E2E2;
-  --accent:#FF5924; --accent-soft:#ffe9e1; --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
+  --accent:#B01726; --accent-soft:#fbe6e8; --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
   --r:20px; --head:"Nunito Sans","Avenir Next",Avenir,sans-serif; --body:"Inter",system-ui,sans-serif;
 }
 :root[data-theme=dark]{
   --bg:#111214; --card:#1a1b1e; --text:#f3f3f4; --muted:#8d9097; --line:#2b2d31;
-  --accent-soft:#3a1f15; --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 24px rgba(0,0,0,.35);
+  --accent:#DC4955; --accent-soft:#3a171b; --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 24px rgba(0,0,0,.35);
 }
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
@@ -115,9 +115,11 @@ code{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding
 @font-face{font-family:"Newsreader";font-weight:500;font-style:normal;src:url(fonts/newsreader-latin-500-normal.woff2)}
 :root{--display:"Instrument Serif","Times New Roman",serif;--hand:"Caveat","Segoe Print",cursive;--read:"Newsreader",Georgia,serif}
 
-#brand{font:400 28px/1 var(--display);letter-spacing:-.02em;-webkit-app-region:drag;white-space:nowrap}
+#brand{display:flex;align-items:center;gap:9px;font:400 28px/1 var(--display);letter-spacing:-.02em;-webkit-app-region:drag;white-space:nowrap;color:var(--text)}
+.logo{width:30px;height:30px;flex:none;display:block;border-radius:8px}
+#empty .logo.big{width:clamp(72px,9vw,104px);height:auto;margin:0 auto 26px}
 #brand em{font-style:italic;color:var(--accent)}
-@media(max-width:1180px){#brand{display:none}}
+@media(max-width:900px){#brand{display:none}}
 #empty h1{font:400 clamp(52px,8.5vw,120px)/.95 var(--display);letter-spacing:-.025em}
 #empty h1 em{font-style:italic;color:var(--accent)}
 #empty p{font:500 27px/1.2 var(--hand);color:var(--muted);max-width:660px;margin:0 auto}
@@ -168,7 +170,7 @@ body.selecting .card{cursor:copy}
 #nav button{padding:6px 12px}
 #searchwrap{min-width:200px}
 #actions{flex-shrink:0}
-@media(max-width:1500px){#brand{display:none}}
+@media(max-width:1500px){#brand .wordmark{display:none}}
 @media(max-width:1320px){#swatches{display:none}#search{padding-right:20px}#top{gap:12px}}
 body.selecting #toast{bottom:92px}
 

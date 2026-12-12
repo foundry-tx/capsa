@@ -1,5 +1,5 @@
 'use strict';
-// Five signature features: Constellation, Mind weather, Time capsules, Focus Room, Page export.
+// Five signature features: Constellation, Rhythm, Time capsules, Focus Room, Page export.
 // Loaded after app.js and shares its globals (state, db, el, live, render, openItem, ...).
 
 const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
@@ -99,7 +99,7 @@ function renderGraph(grid) {
 }
 
 /* =====================================================================
-   2. Mind weather: habits, streaks, themes
+   2. Rhythm: habits, streaks, themes
    ===================================================================== */
 function renderInsights(grid) {
   grid.style.columns = '1';
@@ -228,7 +228,7 @@ function openFocusRoom(it) {
 /* =====================================================================
    4. Export any view as a standalone web page
    ===================================================================== */
-const viewTitle = () => (state.space ? db.spaces.find((s) => s.id === state.space)?.name : state.tag ? `#${state.tag}` : state.query || 'My Mindspace');
+const viewTitle = () => (state.space ? db.spaces.find((s) => s.id === state.space)?.name : state.tag ? `#${state.tag}` : state.query || 'My Capsa');
 function buildPage(list, title) {
   const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? esc(u) : '');
   const cards = list.map((i) => {
@@ -240,7 +240,7 @@ function buildPage(list, title) {
       + ((i.tags || []).length ? `<div class="t">${i.tags.slice(0, 4).map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : '') + '</div></article>';
   }).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>
-:root{--bg:#F9FAFC;--card:#fff;--ink:#111;--mute:#7c7f86;--acc:#FF5924}
+:root{--bg:#F9FAFC;--card:#fff;--ink:#111;--mute:#7c7f86;--acc:#B01726}
 @media(prefers-color-scheme:dark){:root{--bg:#111214;--card:#1a1b1e;--ink:#f3f3f4;--mute:#8d9097}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
 header{padding:9vh 6vw 4vh}h1{margin:0;font:400 clamp(44px,8vw,110px)/.95 "Instrument Serif",Georgia,serif;letter-spacing:-.025em}
@@ -252,14 +252,14 @@ h2 a{color:inherit;text-decoration:none}h2 a:hover{color:var(--acc)}.p p{margin:
 .t{display:flex;gap:4px;flex-wrap:wrap;margin-top:10px}.t span{font-size:11px;background:var(--bg);color:var(--mute);padding:1px 8px;border-radius:99px}
 footer{padding:0 6vw 6vh;color:var(--mute);font-size:13px}</style></head><body>
 <header><h1>${esc(title)}</h1><p>${list.length} thing${list.length === 1 ? '' : 's'} · ${esc(fmtDate(Date.now()))}</p></header><main>${cards}</main>
-<footer>Made with Mindspace</footer></body></html>`;
+<footer><svg style="width:18px;height:18px;vertical-align:-4px;margin-right:6px" viewBox="0 0 512 512" aria-hidden="true"><defs> <linearGradient id="lbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C8202C"/><stop offset=".45" stop-color="#9C1220"/><stop offset="1" stop-color="#5F0814"/></linearGradient> <radialGradient id="lhi" cx=".28" cy=".12" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient> </defs> <rect width="512" height="512" rx="116" fill="url(#lbg)"/> <rect width="512" height="512" rx="116" fill="url(#lhi)"/> <path transform="translate(141.20 400.20) scale(0.4 -0.4)" d="M256 -9 Q150 -9 102.5 58.0 Q55 125 55 252 Q55 313 70.0 379.0 Q85 445 113.5 507.5 Q142 570 182.0 620.0 Q222 670 272.5 700.0 Q323 730 382 730 Q452 730 509 683 Q519 675 516 661 L486 510 Q483 494 471 494 Q459 494 459 510 L458 549 Q456 632 434.0 667.0 Q412 702 371 702 Q332 702 296.0 670.5 Q260 639 229.0 586.5 Q198 534 174.5 470.5 Q151 407 138.0 343.0 Q125 279 125 224 Q125 134 152.5 77.0 Q180 20 244 20 Q282 20 311.5 47.5 Q341 75 372 142 L394 189 Q399 201 409 201 Q425 201 420 182 L380 26 Q376 11 364 8 Q347 2 315.0 -3.5 Q283 -9 256 -9 Z" fill="#fff"/></svg>Made with Capsa</footer></body></html>`;
 }
 async function exportPage() {
   const list = visible().filter((i) => !isSealed(i));
   if (!list.length) return toast('Nothing to export in this view');
   const v = await ask('Export as a web page', [{ key: 'title', label: 'Page title', value: viewTitle() }], 'Export');
   if (!v) return;
-  const saved = await window.mind.exportHtml({ html: buildPage(list, v.title || viewTitle()), name: (v.title || 'mindspace').replace(/[^\w -]+/g, '').trim() || 'mindspace' });
+  const saved = await window.mind.exportHtml({ html: buildPage(list, v.title || viewTitle()), name: (v.title || 'capsa').replace(/[^\w -]+/g, '').trim() || 'capsa' });
   if (saved) toast('Page exported');
 }
 
@@ -271,8 +271,8 @@ function openExplore(btn) {
   const go = (patch) => () => { state = { ...state, tag: null, space: null, type: null, select: null, ...patch }; render(); };
   const rows = [
     ['✦', 'Constellation', 'See how everything connects', go({ view: 'graph' })],
-    ['☀', 'Mind weather', 'Your streaks, rhythm and themes', go({ view: 'insights' })],
-    ['✧', 'Serendipity', 'Rediscover things you forgot', go({ view: 'serendipity' })],
+    ['☀', 'Rhythm', 'Your streaks, rhythm and themes', go({ view: 'insights' })],
+    ['✧', 'Rediscover', 'Rediscover things you forgot', go({ view: 'serendipity' })],
     ['◐', 'Moodboards', 'Your images, sorted by color', go({ view: 'moodboard' })],
     ['⌖', 'Pick a color from the screen', 'Save any color you see, with its name and codes', pickScreenColor],
     ['▶', 'Add video files…', 'Keep local videos with a thumbnail and length', addVideoFiles],
@@ -286,7 +286,7 @@ function openExplore(btn) {
     ['☑', 'Tasks', 'Every checkbox from every note, in one list', go({ view: 'tasks' })],
     ['☼', "Today's note", 'A fresh daily page with a to-do list (Ctrl+D)', dailyNote],
     ['⇩', 'Import…', 'Browser bookmarks, notes and image folders', () => runImport('files')],
-    ['⇪', 'Export view as a web page', 'Share a Space, tag or search', exportPage]];
+    ['⇪', 'Export view as a web page', 'Share a Collection, tag or search', exportPage]];
   const m = el('div', { id: 'more' }, rows.map(([ic, l, d, fn]) => el('div', { className: 'more-row', onclick: () => { m.remove(); fn(); } }, el('span', { className: 'ic' }, ic), el('div', {}, el('b', {}, l), el('small', {}, d)))));
   const r = btn.getBoundingClientRect(); m.style.top = `${r.bottom + 8}px`; m.style.right = `${Math.max(12, innerWidth - r.right)}px`;
   document.body.append(m);

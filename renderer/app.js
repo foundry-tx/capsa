@@ -296,11 +296,11 @@ function openPalette() {
   let rows = [], sel = 0;
   const to = (patch) => () => { state = { ...state, tag: null, space: null, type: null, select: null, ...patch }; };
   const base = () => [
-    ...[['all', 'Everything'], ['top', 'Top of Mind'], ['serendipity', 'Serendipity'], ['moodboard', 'Moodboards'], ['spaces', 'Spaces'], ['tags', 'Tags'], ['trash', 'Trash']]
+    ...[['all', 'Everything'], ['top', 'Pinned'], ['serendipity', 'Rediscover'], ['moodboard', 'Moodboards'], ['spaces', 'Collections'], ['tags', 'Tags'], ['trash', 'Trash']]
       .map(([v, l]) => ({ label: l, hint: 'go to', run: to({ view: v }) })),
     { label: 'New note', hint: 'N', run: newNote }, { label: 'Select items', hint: 'S', run: () => setSelectMode(true) },
-    { label: 'Toggle dark mode', hint: 'theme', run: () => $('#themeBtn').click() }, { label: 'New Smart Space', hint: 'space', run: newSpace },
-    { label: 'Constellation', hint: 'explore', run: to({ view: 'graph' }) }, { label: 'Mind weather', hint: 'explore', run: to({ view: 'insights' }) },
+    { label: 'Toggle dark mode', hint: 'theme', run: () => $('#themeBtn').click() }, { label: 'New Smart Collection', hint: 'space', run: newSpace },
+    { label: 'Constellation', hint: 'explore', run: to({ view: 'graph' }) }, { label: 'Rhythm', hint: 'explore', run: to({ view: 'insights' }) },
     { label: 'Seal a time capsule', hint: 'new', run: newCapsule }, { label: 'Focus Room', hint: 'write', run: () => openFocusRoom(saveNote('', '')) },
     { label: 'Export view as a web page', hint: 'share', run: exportPage },
     { label: 'Pick a color from the screen', hint: 'detect', run: pickScreenColor }, { label: 'Add video files…', hint: 'video', run: addVideoFiles }, { label: 'Add PDF files…', hint: 'pdf', run: addPdfFiles },
@@ -354,7 +354,7 @@ function cardEl(it) {
   const dc = detectChipsEl(it); if (dc) pad.append(dc);
   if (it.tags?.length) pad.append(el('div', { className: 'tags' }, it.tags.slice(0, 4).map((t) => el('span', {}, t))));
   c.append(pad);
-  c.append(el('button', { className: 'pin', title: 'Top of Mind', onclick: (e) => { e.stopPropagation(); it.pinned = !it.pinned; persist(); render(); } }, '★'));
+  c.append(el('button', { className: 'pin', title: 'Pin to the top', onclick: (e) => { e.stopPropagation(); it.pinned = !it.pinned; persist(); render(); } }, '★'));
   const pb = paletteBarEl(it); if (pb) c.append(pb);
   if (state.select?.has(it.id)) c.classList.add('sel');
   c.onclick = () => (state.select ? toggleSelect(it, c) : openItem(it));
@@ -388,9 +388,9 @@ function render() {
     grid.style.columns = '1'; grid.append(wrap); return;
   }
   if (state.view === 'spaces') {
-    f.append(el('button', { className: 'pill', onclick: newSpace }, '+ Smart Space'));
+    f.append(el('button', { className: 'pill', onclick: newSpace }, '+ Smart Collection'));
     db.spaces.forEach((s) => f.append(el('span', { className: `chip${state.space === s.id ? ' on' : ''}`, onclick: () => { state.space = state.space === s.id ? null : s.id; render(); }, oncontextmenu: (e) => { e.preventDefault(); db.spaces = db.spaces.filter((x) => x !== s); state.space = null; persist(); render(); } }, `${s.name}  ·  ${s.rule}`)));
-    if (!state.space) { grid.append(el('p', { className: 'meta', style: 'padding:20px' }, 'Spaces auto-collect everything matching their rule (keywords, tags, or dates like "last month"). Click to open, right-click to delete.')); return; }
+    if (!state.space) { grid.append(el('p', { className: 'meta', style: 'padding:20px' }, 'Collections auto-collect everything matching their rule (keywords, tags, or dates like "last month"). Click to open, right-click to delete.')); return; }
   }
   if (state.view === 'tags') {
     const counts = {}; live().forEach((i) => i.tags?.forEach((t) => (counts[t] = (counts[t] || 0) + 1)));
@@ -411,7 +411,7 @@ function highlight(root, q) {
   root.querySelectorAll('.card h3,.card p').forEach((n) => { if (!n.querySelector('a.ext-link') && re.test(n.textContent)) n.innerHTML = n.textContent.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(re, '<mark>$1</mark>'); re.lastIndex = 0; });
 }
 async function newSpace() {
-  const v = await ask('New Smart Space', [{ key: 'name', label: 'Name' }, { key: 'rule', label: 'Auto-collect items matching…', hint: 'Keywords, tags, or a date like "this month". Leave empty to use the name.' }], 'Create');
+  const v = await ask('New Smart Collection', [{ key: 'name', label: 'Name' }, { key: 'rule', label: 'Auto-collect items matching…', hint: 'Keywords, tags, or a date like "this month". Leave empty to use the name.' }], 'Create');
   if (!v || !v.name) return;
   const name = v.name, rule = v.rule || v.name.toLowerCase();
   db.spaces.push({ id: uid(), name, rule }); persist(); render();
@@ -515,14 +515,13 @@ async function openSettings() {
     sec('AI summaries & tags', el('p', { className: 'meta' }, 'Optional. With your own Anthropic API key, saved links are summarised and tagged by Claude. The text of those items is sent to Anthropic. The key is encrypted on this computer. Without a key, all enrichment stays local.'),
       el('div', { className: 'row' }, keyIn, btn('Save key', async () => { const r = await window.mind.setKey(keyIn.value); if (!r.ok) return toast(r.error); settings = await window.mind.getSettings(); toast('Key saved'); reopen(); }, false),
         settings.hasKey ? btn('Remove', async () => { await window.mind.setKey(''); settings = await window.mind.getSettings(); reopen(); }) : '')),
-    sec('Open links with', el('p', { className: 'meta' }, 'Every web link in Mindspace opens in this browser.'),
+    sec('Open links with', el('p', { className: 'meta' }, 'Every web link in Capsa opens in this browser.'),
       el('div', { className: 'row' },
         el('select', { className: 'field', style: 'width:auto', onchange: async function () { if (this.value === 'choose') { if (await window.mind.chooseBrowser()) toast('Browser saved'); } else { await window.mind.setBrowser(this.value); toast('Browser saved'); } settings = await window.mind.getSettings(); reopen(); } },
-          el('option', { value: 'auto', selected: settings.browser.mode === 'auto' }, settings.browser.comet ? 'Comet (found on this computer)' : 'My default browser'),
           el('option', { value: 'system', selected: settings.browser.mode === 'system' }, 'My default browser'),
           el('option', { value: 'choose', selected: settings.browser.mode === 'custom' }, settings.browser.mode === 'custom' ? `Another browser: ${settings.browser.exe.split(/[\\/]/).pop()}` : 'Another browser…')),
         el('span', { className: 'meta' }, settings.browser.exe ? `Using ${settings.browser.exe}` : 'Using the system default'))),
-    sec('Image detection', el('p', { className: 'meta' }, 'Mindspace works out what kind of picture each image is, pulls out its colors, finds similar images, and can read any text inside. All of it happens on this computer; nothing is uploaded.'),
+    sec('Image detection', el('p', { className: 'meta' }, 'Capsa works out what kind of picture each image is, pulls out its colors, finds similar images, and can read any text inside. All of it happens on this computer; nothing is uploaded.'),
       el('div', { className: 'row' }, el('label', { className: 'row' }, objBox, ' Find people, faces and objects in images (counts only, nobody is identified)'),
         el('label', { className: 'row' }, ocrBox, ' Read text inside images (uses some CPU in the background)'), btn('Re-scan everything', () => { closeModal(); rescanAll(); }))),
     sec('Quick save',el('p', { className: 'meta' }, 'Press Ctrl/⌘ + Shift + M anywhere to save whatever is on your clipboard (text, link or image).')),

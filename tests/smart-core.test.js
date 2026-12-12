@@ -83,3 +83,11 @@ test('a theme is named by the closest names, and only if one really fits', () =>
   assert.deepEqual(C.nearestNames(C.toUnit(Int8Array.from([70, 70, 0])), vecs, names).map((x) => x[0]).sort(), ['car', 'dog']); // a tie names both
   assert.deepEqual(C.nearestNames(C.toUnit(Int8Array.from([1, 1, 1])), vecs, names, 2, 0.9), []);                              // nothing fits well enough
 });
+
+test('a clear score is a match even when the rest of the library is noisy', () => {
+  const scored = Array.from({ length: 30 }, (_, i) => [`x${i}`, -0.02 + (i / 29) * 0.07]); // a wide spread of so-so scores up to 0.05
+  scored.push(['dog', 0.075]);
+  assert.equal(C.pick(scored, { floor: 0.05, margin: 0.03, z: 4.2 }).size, 0);                    // does not stand out enough on its own
+  assert.deepEqual([...C.pick(scored, { floor: 0.05, margin: 0.03, z: 4.2, sure: 0.07 }).keys()][0], 'dog'); // but 0.07+ is clear
+  assert.equal(C.pick([...scored.slice(0, 30), ['n', 0.048]], { floor: 0.05, margin: 0.03, z: 4.2, sure: 0.07 }).size, 0); // below the floor: nothing
+});

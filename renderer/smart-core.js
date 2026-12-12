@@ -49,10 +49,11 @@
 
   // Which scored items count as a match? Only clearly good scores (floor), and only those close to the best one (margin).
   // A search for something you never saved therefore finds nothing, instead of the "least bad" picture.
-  function pick(scored, { floor, margin, z = 0, max = 60 }) {
+  function pick(scored, { floor, margin, z = 0, sure = Infinity, max = 60 }) {
     let best = -1, sum = 0; for (const [, s] of scored) { if (s > best) best = s; sum += s; }
     if (best < floor) return new Map();
-    if (z && scored.length >= 15) { // the best match must also stand out from the rest of the library, not just clear a fixed bar
+    if (z && scored.length >= 15 && best < sure) { // a score at or above `sure` is a clear match on its own
+ // the best match must also stand out from the rest of the library, not just clear a fixed bar
       // median and MAD, not mean and spread: a handful of look-alike photos (six shots of the same dog) must not hide each other
       const a = scored.map(([, s]) => s).sort((x, y) => x - y), med = a[a.length >> 1];
       const dev = a.map((x) => Math.abs(x - med)).sort((x, y) => x - y), mad = 1.4826 * dev[dev.length >> 1] || 1e-9;

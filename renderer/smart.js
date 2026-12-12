@@ -2,7 +2,7 @@
    Smart search, photo understanding and better text reading
 
    Three open-source models, all running in background workers on this computer (the files ship inside the app; nothing is uploaded):
-     CLIP (MIT)       turns a picture, or a few words, into numbers that mean "what this is about". "puppy" finds a dog photo.
+     SigLIP (Apache)  turns a picture, or a few words, into numbers that mean "what this is about". "puppy" finds a dog photo.
      MiniLM (Apache)  does the same for sentences, so a note about a "dentist appointment" is found by "teeth checkup".
      PaddleOCR (Apache) reads text in photos and screenshots far better than the older Tesseract engine.
    Each saved picture or note is turned into numbers once ("learned"), stored with the item, and searches compare against them.
@@ -50,9 +50,10 @@ const blobOf = async (src) => (src.startsWith('data:') ? dataUrlToBlob(src) : (a
 /* ---------- learning the library (background) ---------- */
 const isSvgSrc = (s) => /\.svg$/i.test(s || '');
 const vecOk = (it) => !!it.vec && typeof it.vec === 'object' && it.vec.v === SMART_V;
-const needsClip = (it) => !it.trashed && it.type === 'image' && localImg(it) && !isSvgSrc(it.image) && !(vecOk(it) && typeof it.vec.c === 'string');
+// Pictures are learned with SigLIP into vec.s (768 numbers). Older libraries have CLIP numbers in vec.c: those are dropped and relearned.
+const needsClip = (it) => !it.trashed && it.type === 'image' && localImg(it) && !isSvgSrc(it.image) && !(vecOk(it) && typeof it.vec.s === 'string');
 const textOf = (it) => {
-  if (it.type === 'image' && !(it.ocr || it.summary || it.text)) return ''; // a picture with no words is understood by CLIP alone
+  if (it.type === 'image' && !(it.ocr || it.summary || it.text)) return ''; // a picture with no words is understood by SigLIP alone
   const cut = (v) => (typeof v === 'string' ? v.slice(0, 800) : ''); // trim each part first: joining whole articles and books made this scan take seconds
   return [cut(it.title), cut(it.summary), (it.tags || []).slice(0, 20).join(' '), isSealed(it) ? '' : cut(it.text), cut(it.ocr), cut(it.article)].filter(Boolean).join('. ').replace(/\s+/g, ' ').slice(0, 800);
 };
@@ -76,7 +77,7 @@ async function smartQueue() {
       if (it.trashed || !needsLearning(it)) continue;
       setStatus(`Learning your library… ${todo.length + 1} left`);
       try {
-        if (needsClip(it)) { const v = await aiCall('worker.js', 'clipImage', await blobOf(it.image)); (vecOk(it) ? it.vec : (it.vec = { v: SMART_V })).c = SmartCore.toB64(v); }
+        if (needsClip(it)) { const v = await aiCall('worker.js', 'picImage', await blobOf(it.image)); const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); o.s = SmartCore.toB64(v); delete o.c; }
         if (needsMini(it)) { const t = textOf(it); const [v] = await aiCall('worker.js', 'sentence', [t]); const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); o.t = SmartCore.toB64(v); o.h = SmartCore.hash(t); }
         for (const f of failed) markFailed(f); failed = []; fails = 0; // the models work, so those earlier failures are really bad files: stop retrying them
       } catch {
@@ -88,7 +89,7 @@ async function smartQueue() {
     }
   } finally { smartRunning = false; if (sinceSave) persist(); setStatus(''); }
 }
-function markFailed(it) { const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); if (needsClip(it)) o.c = ''; if (needsMini(it)) { o.t = ''; o.h = SmartCore.hash(textOf(it)); } }
+function markFailed(it) { const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); if (needsClip(it)) { o.s = ''; delete o.c; } if (needsMini(it)) { o.t = ''; o.h = SmartCore.hash(textOf(it)); } }
 const _detectQueueBase = detectQueue;
 detectQueue = async function () { try { await _detectQueueBase(); } finally { setTimeout(smartQueue, 500); } };
 setTimeout(smartQueue, 4000);
@@ -99,7 +100,7 @@ const _decoded = new WeakMap();
 function decodedVec(it) {
   const v = it.vec; if (!v || v.v !== SMART_V) return null;
   let d = _decoded.get(v);
-  if (!d) { d = { c: SmartCore.goodVec(v.c, 512) ? SmartCore.fromB64(v.c) : null, t: SmartCore.goodVec(v.t, 384) ? SmartCore.fromB64(v.t) : null }; _decoded.set(v, d); }
+  if (!d) { d = { c: SmartCore.goodVec(v.s, 768) ? SmartCore.fromB64(v.s) : null, t: SmartCore.goodVec(v.t, 384) ? SmartCore.fromB64(v.t) : null }; _decoded.set(v, d); }
   return d;
 }
 let _spell = null;
@@ -109,7 +110,7 @@ const _qCache = new Map();
 async function queryVecs(q) {
   if (_qCache.has(q)) return _qCache.get(q);
   const sp = await spellbook(), variants = sp ? SmartCore.fixQuery(q, sp) : []; // "pancackes" is also searched as "pancakes"
-  const clip = await aiCall('worker.js', 'clipText', [q, ...variants]);
+  const clip = await aiCall('worker.js', 'picText', [q, ...variants]);
   const mini = await aiCall('worker.js', 'sentence', [q, ...variants.slice(0, 1)]);
   const out = { clip, mini, variants };
   _qCache.set(q, out); if (_qCache.size > 30) _qCache.delete(_qCache.keys().next().value);
@@ -125,7 +126,9 @@ async function smartMatch(q) { // id -> how good a match (about 1 = clear), for 
     if (d.t) { let s = -1; for (const v of qv.mini) s = Math.max(s, SmartCore.cosine(v, d.t)); miniScored.push([it.id, s]); }
   }
   const map = new Map(); // picture and note matches share one scale so they can be ranked together
-  for (const [id, s] of SmartCore.pick(clipScored, { floor: 0.25, margin: 0.05, z: 3.5 })) map.set(id, s / 0.3);
+  // SigLIP scores are small numbers: on test photos real matches scored 0.05 to 0.14 and nonsense searches at most about 0.05.
+  // A match needs 0.05 and must stand out from the library, unless it reaches 0.07, which only real matches did.
+  for (const [id, s] of SmartCore.pick(clipScored, { floor: 0.05, margin: 0.03, z: 4.2, sure: 0.07 })) map.set(id, Math.min(1.6, s / 0.08));
   for (const [id, s] of SmartCore.pick(miniScored, { floor: 0.4, margin: 0.14 })) map.set(id, Math.max(map.get(id) || 0, s / 0.7));
   return map;
 }

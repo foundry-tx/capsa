@@ -18,7 +18,7 @@ const archArg = process.argv.find((a) => a.startsWith('--arch='));
 const arch = archArg ? archArg.slice(7).split(',') : t.arch;
 const root = path.join(__dirname, '..');
 // The big smart-search and text-reading models are not in git: warn loudly if this build would ship without them.
-for (const f of ['clip/onnx/vision_model_quantized.onnx', 'clip/onnx/text_model_quantized.onnx', 'minilm/onnx/model_quantized.onnx', 'ocr/det.onnx', 'ocr/rec.onnx', 'ort/ort-wasm-simd-threaded.wasm']) {
+for (const f of ['siglip/onnx/vision_model_quantized.onnx', 'siglip/onnx/text_model_quantized.onnx', 'minilm/onnx/model_quantized.onnx', 'ocr/det.onnx', 'ocr/rec.onnx', 'ort/ort-wasm-simd-threaded.wasm']) {
   if (!require('fs').existsSync(path.join(root, 'renderer', 'vendor', 'ai', f))) { console.warn(`WARNING: ${f} is missing. Run "npm run models" first, or this build will have smart search and the better text reader switched off.`); }
 }
 

@@ -54,7 +54,7 @@ const SUBJECTS = ['architecture', 'interior design', 'furniture', 'building', 'c
   'woodworking', 'pottery', 'sculpture', 'museum', 'vintage', 'retro', 'medieval', 'temple', 'church', 'handwriting', 'document', 'receipt', 'code', 'screenshot', 'meme', 'whiteboard', 'product', 'shopping', 'toy', 'video game',
   'board game', 'sushi', 'japanese food', 'pizza', 'burger', 'salad', 'camera', 'headphones', 'watch', 'sneakers', 'science', 'medicine', 'plant', 'tree', 'rain', 'night city', 'neon', 'cyberpunk', 'fantasy', 'horror'];
 let _concepts = null;
-const conceptVecs = () => _concepts ??= aiCall('worker.js', 'clipText', SUBJECTS).catch((e) => { _concepts = null; throw e; });
+const conceptVecs = () => _concepts ??= aiCall('worker.js', 'picText', SUBJECTS.map((s) => `a photo of ${s}`)).catch((e) => { _concepts = null; throw e; });
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 
 function distinctiveWords(members) { // the words that most of the group share and the rest of the library does not
@@ -71,11 +71,11 @@ async function findThemes() {
   const themes = [];
   const imgs = live().filter((i) => i.type === 'image' && decodedVec(i)?.c).slice(0, 3000);
   if (imgs.length >= 4) {
-    const groups = SmartCore.cluster(imgs.map((i) => decodedVec(i).c), { thr: 0.78, minSize: 4 });
+    const groups = SmartCore.cluster(imgs.map((i) => decodedVec(i).c), { thr: 0.86, minSize: 4 }) // SigLIP: near-identical shots 0.94+, different photos up to ~0.8;
     if (groups.length) {
       const nv = await conceptVecs();
       for (const g of groups.slice(0, 14)) {
-        const lab = SmartCore.nearestNames(g.centroid, nv, SUBJECTS, 1, 0.2)[0]; if (!lab) continue;
+        const lab = SmartCore.nearestNames(g.centroid, nv, SUBJECTS, 1, 0.04)[0]; if (!lab) continue;
         themes.push({ kind: 'pictures', name: cap(lab[0]), rule: lab[0], items: g.ids.map((i) => imgs[i]) });
       }
     }
@@ -125,7 +125,7 @@ similarItems = function (it, n = 6) {
     if (o.id === it.id) continue;
     const od = decodedVec(o); if (!od) continue;
     let boost = 0;
-    if (d.c && od.c) boost = Math.max(boost, (SmartCore.cosine(d.c, od.c) - 0.72) * 4);   // looks alike: 0.72 and under means nothing, 0.9 is a near-twin
+    if (d.c && od.c) boost = Math.max(boost, (SmartCore.cosine(d.c, od.c) - 0.8) * 5);    // looks alike: 0.8 and under means nothing, 0.95 is a near-twin
     if (d.t && od.t) boost = Math.max(boost, (SmartCore.cosine(d.t, od.t) - 0.45) * 2);   // about the same thing
     if (boost <= 0) continue;
     const have = score.get(o.id); if (have) have.s += boost; else score.set(o.id, { o, s: 0.1 + boost });

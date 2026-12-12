@@ -10,7 +10,7 @@ ROOT=$PWD; WORK=${CAPSA_BUILD_DIR:-$HOME/.cache/capsa-build}; DEST=$HOME/.local/
 VER=$(node -p "require('./node_modules/electron/package.json').version")
 ZIP=$(ls "$HOME"/.cache/electron/*/electron-v$VER-linux-x64.zip 2>/dev/null | head -1 || true)
 if [ -z "$ZIP" ]; then echo "Downloading Electron $VER (Linux)…"; mkdir -p "$WORK"; ZIP=$WORK/electron-v$VER-linux-x64.zip; curl -fL -o "$ZIP" "https://github.com/electron/electron/releases/download/v$VER/electron-v$VER-linux-x64.zip"; fi
-for f in clip/onnx/vision_model_quantized.onnx ocr/det.onnx ort/ort-wasm-simd-threaded.wasm; do [ -f renderer/vendor/ai/$f ] || echo "WARNING: $f missing; run 'npm run models' or smart search will be off in this build."; done
+for f in siglip/onnx/vision_model_quantized.onnx ocr/det.onnx ort/ort-wasm-simd-threaded.wasm; do [ -f renderer/vendor/ai/$f ] || echo "WARNING: $f missing; run 'npm run models' or smart search will be off in this build."; done
 rm -rf "$WORK/stage" "$WORK/electron"; mkdir -p "$WORK/stage/node_modules" "$WORK/stage/build" "$WORK/electron"
 cp main.js preload.js sanitize.js store.js media.js ocr.js importers.js html-meta.js detect-web.js netguard.js package.json LICENSE README.md SECURITY.md THIRD_PARTY_NOTICES.md "$WORK/stage/"
 cp -r renderer licenses "$WORK/stage/"; cp build/icon.png "$WORK/stage/build/"

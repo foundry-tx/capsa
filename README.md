@@ -62,7 +62,9 @@ Detection runs on your computer; nothing is uploaded for it.
   colour names, near-duplicate finding, and offline text recognition (OCR) that makes text inside images searchable and files
   code screenshots under Code and quote pictures under Ideas & quotes. Text is read with PaddleOCR (English, digits and Chinese;
   good on photos, screenshots, signs and receipts), with Tesseract as a second opinion when little is found
-- **Smart search models:** CLIP (understands pictures and short phrases), MiniLM (understands sentences) and PaddleOCR (reads text).
+- **Smart search models:** SigLIP (understands pictures and short phrases), MiniLM (understands sentences) and PaddleOCR (reads text).
+  SigLIP replaced CLIP: on 400 real photo searches (200 COCO photos with human-written captions) it put the right photo first 81% of
+  the time and in the top five 97.5% of the time, against 59% and 89% for CLIP.
   They ship with the app and work offline; nothing is uploaded and nothing is downloaded when you use Capsa
 - **People, faces and objects:** finds whether and where people appear (counts and outline boxes only, nobody is
   identified, no face data is kept), plus books, laptops, food, animals, vehicles and about 70 other everyday things.
@@ -108,12 +110,12 @@ Requires Node.js 22 or newer.
 
 ```bash
 npm install
-npm run models   # downloads the smart-search and text-reading models (about 190 MB), checks their checksums, and is needed once
+npm run models   # downloads the smart-search and text-reading models (about 245 MB), checks their checksums, and is needed once
 npm start
 ```
 
 `npm run models` is optional for development: without those files Capsa still runs, with smart search off and Tesseract reading text.
-The files come from Hugging Face (CLIP, MiniLM) and the npm registry via jsDelivr (PaddleOCR, ONNX Runtime), pinned to exact versions
+The files come from Hugging Face (SigLIP, MiniLM) and the npm registry via jsDelivr (PaddleOCR, ONNX Runtime), pinned to exact versions
 and verified by SHA-256, so a changed file at the source is refused. They are not stored in git.
 
 ## Build the app
@@ -197,13 +199,13 @@ This is an early alpha. The findings of the two test passes, and which of them a
 - Automatic tags, section sorting and code detection are heuristics (rules of thumb) and sometimes wrong. Check them. Scripts written without
   spaces (Chinese, Japanese, Thai) are searchable but get no automatic tags, and sections and date words in search are English only.
 - **Suggested collections are rough.** Picture groups are named from about 150 everyday subjects, so an unusual group may get a nearby
-  name (a car photo once came out as "3d render"). Note groups are named from their common words and can be clumsy. Groups need at least
+  name. Note groups are named from their common words and can be clumsy. Groups need at least
   four similar items, and note themes work best with several notes per topic. The match thresholds were tuned on a few dozen photos.
 - **Smart search is a helper, not an oracle.** Without it, search is ranked keyword search with related words and tolerance for small
   typos (it ignores accents and capitals in any language). With it, pictures and notes are also matched by meaning, but it can miss
-  things and can show a loosely related item; it only shows a match when one clearly stands out. CLIP understands English best, and
-  very bad misspellings (more than about two slips in a word) are not corrected. Learning a large library takes time (about 0.2 seconds
-  per picture, so roughly an hour for 20,000 pictures, in the background), uses a few hundred MB of memory while it works, and adds about
+  things and can show a loosely related item; it only shows a match when one clearly stands out. SigLIP understands English best, and
+  very bad misspellings (more than about two slips in a word) are not corrected. Learning a large library takes time (about 0.5 seconds
+  per picture, so roughly three hours for 20,000 pictures, in the background), uses a few hundred MB of memory while it works, and adds about
   1 KB per item to your library, backups and sync file. The models are released when idle.
 - **Reading text in pictures** is much better than before but not perfect. It can drop or change characters in blurry, rotated or
   tiny text (a blurred "$1,299.00" came out as "$1,99.00" in a test), loses indentation in code, and does not know accented letters
@@ -229,5 +231,5 @@ MIT. See [LICENSE](LICENSE).
 
 ## Third-party components
 
-Capsa bundles open-source software, including pdf.js, Human, jsQR, Tesseract.js, transformers.js, ONNX Runtime, the CLIP, MiniLM and PaddleOCR models, Electron and several fonts. The full
+Capsa bundles open-source software, including pdf.js, Human, jsQR, Tesseract.js, transformers.js, ONNX Runtime, the SigLIP, MiniLM and PaddleOCR models, CLIP's word list (for spelling fixes), Electron and several fonts. The full
 list with license texts is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the [`licenses/`](licenses) folder.

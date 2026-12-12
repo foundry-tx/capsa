@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Downloads the large model files that smart search and text reading need into renderer/vendor/ai/, and checks every file's SHA-256.
-// They are kept out of git (about 190 MB); run `npm run models` once after cloning, and before `npm run package`.
+// They are kept out of git (about 245 MB); run `npm run models` once after cloning, and before `npm run package`.
 // Capsa still works without them: smart search turns itself off and text reading falls back to Tesseract.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = path.join(__dirname, '..', 'renderer', 'vendor', 'ai');
 const HF = (repo, rev, file) => `https://huggingface.co/${repo}/resolve/${rev}/${file}`;
 const FILES = [
-  { to: 'clip/onnx/vision_model_quantized.onnx', url: HF('Xenova/clip-vit-base-patch32', '6b7c523703ae26e39be4b03774966f8571c7f523', 'onnx/vision_model_quantized.onnx'), sha256: '583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299', size: 89117001 },
-  { to: 'clip/onnx/text_model_quantized.onnx', url: HF('Xenova/clip-vit-base-patch32', '6b7c523703ae26e39be4b03774966f8571c7f523', 'onnx/text_model_quantized.onnx'), sha256: '73baab855d406190da9faa498cfedf65f15cf309f4cc7385b7b032e6d08e5c3a', size: 64504507 },
+  { to: 'siglip/onnx/vision_model_quantized.onnx', url: HF('Xenova/siglip-base-patch16-224', '4649052661e53c7000355844105f8a1792088239', 'onnx/vision_model_quantized.onnx'), sha256: 'ef14a954f3d57e1806666432bd9785004c1dc27100aa260eee0cb0f10a5de058', size: 99499129 },
+  { to: 'siglip/onnx/text_model_quantized.onnx', url: HF('Xenova/siglip-base-patch16-224', '4649052661e53c7000355844105f8a1792088239', 'onnx/text_model_quantized.onnx'), sha256: 'ad0329b1f35acc66d8953ff2559ce358da8eb0a7011794cf951523d63a4dbce2', size: 111475220 },
   { to: 'minilm/onnx/model_quantized.onnx', url: HF('Xenova/all-MiniLM-L6-v2', '751bff37182d3f1213fa05d7196b954e230abad9', 'onnx/model_quantized.onnx'), sha256: 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1', size: 22972370 },
   { to: 'ocr/det.onnx', url: 'https://cdn.jsdelivr.net/npm/@gutenye/ocr-models@1.4.2/assets/ch_PP-OCRv4_det_infer.onnx', sha256: '30a86f5731181461d08021402766601e4302a9b9b9666be8aff402696339cdff', size: 4745517 },
   { to: 'ocr/rec.onnx', url: 'https://cdn.jsdelivr.net/npm/@gutenye/ocr-models@1.4.2/assets/ch_PP-OCRv4_rec_infer.onnx', sha256: '06b3e6af6c59a1ba5d53790ed8c2e4b2de389870b6cf5a97f349f3412cb269c0', size: 10822323 },

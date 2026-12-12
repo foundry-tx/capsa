@@ -170,84 +170,172 @@ function pdfRows(it) {
 }
 
 /* =====================================================================
-   The in-app reader: page by page, zoom, and Find across the whole file
+   The in-app reader, built on pdf.js's own viewer (the PDF reader inside Firefox; Mozilla, Apache-2.0):
+   every page in one scroll, selectable and copyable text, working links and contents, page previews,
+   Find with every match lit up, zoom and rotate, filling in forms, and highlighting, drawing and
+   typing notes on pages. Marks are never written into your stored copy: "Save a copy" writes a new file.
    ===================================================================== */
-async function openPdfViewer(it, startPage = 0, query = '', opts = {}) { // opts.direct: opened straight from a card, so closing goes back to the grid (not to the details)
-  const pdf = it.pdf; let lib, doc;
-  try { lib = await loadPdfjs(); doc = await openPdfDoc(pdf.file); } catch { return toast('Could not open this PDF. The stored file may be missing.'); }
-  const total = doc.numPages; let n = Math.min(Math.max(1, startPage || pdf.lastPage || 1), total), zoom = 0, curScale = 1, token = 0, findToken = 0, task = null, resizeT = 0;
-  const pageText = new Map();
-  const canvas = el('canvas'), hl = el('div', { className: 'pv-hl' }), pageBox = el('div', { className: 'pv-page' }, canvas, hl);
-  const scroll = el('div', { className: 'pv-scroll' }, pageBox), side = el('div', { className: 'pv-side' }); side.hidden = true;
-  const num = el('input', { className: 'pv-num', type: 'number', min: 1, max: total, value: n });
-  const findIn = el('input', { className: 'pv-find', placeholder: 'Find in this PDF…', value: query });
-  const btn = (t, title, fn) => el('button', { className: 'pv-btn', title, onclick: fn }, t);
-
-  async function paintHighlights(pg, vp, scale) {
-    hl.replaceChildren(); const q = findIn.value.trim().toLowerCase(); if (q.length < 2) return;
-    const tc = await pg.getTextContent();
-    tc.items.forEach((item) => {
-      if (!item.str || !item.str.toLowerCase().includes(q)) return;
-      const t = lib.Util.transform(vp.transform, item.transform), h = Math.hypot(t[2], t[3]);
-      hl.append(el('i', { style: `left:${t[4]}px;top:${t[5] - h * 0.85}px;width:${Math.max(item.width * scale, 6)}px;height:${h * 1.1}px` }));
-    });
-  }
-  async function show(page) {
-    n = Math.min(Math.max(1, page), total); num.value = n; const my = ++token;
-    const pg = await doc.getPage(n); if (my !== token) return;
-    const base = pg.getViewport({ scale: 1 }), avail = Math.max(200, scroll.clientWidth - 48);
-    curScale = zoom || Math.min(2.5, Math.max(0.3, avail / base.width));
-    const dpr = window.devicePixelRatio || 1, vp = pg.getViewport({ scale: curScale });
-    canvas.width = Math.round(vp.width * dpr); canvas.height = Math.round(vp.height * dpr);
-    canvas.style.width = pageBox.style.width = `${Math.round(vp.width)}px`; canvas.style.height = pageBox.style.height = `${Math.round(vp.height)}px`;
-    if (task) { try { task.cancel(); } catch { /* already finished */ } }
-    task = pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp, canvas, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null, background: '#ffffff' });
-    try { await task.promise; } catch { return; } // a newer page replaced this one
-    if (my !== token) return;
-    pdf.lastPage = n; scroll.scrollTop = 0; paintHighlights(pg, vp, curScale);
-  }
-  const pageString = async (p) => {
-    if (!pageText.has(p)) { const tc = await (await doc.getPage(p)).getTextContent(); pageText.set(p, tc.items.map((x) => x.str).join(' ').replace(/\s+/g, ' ')); }
-    return pageText.get(p);
-  };
-  async function findAll() {
-    const q = findIn.value.trim(), my = ++findToken; side.replaceChildren();
-    if (q.length < 2) { side.hidden = true; show(n); return; }
-    side.hidden = false; const head = el('div', { className: 'pv-sh' }, 'Searching…'); side.append(head); const lc = q.toLowerCase(); let hits = 0;
-    for (let p = 1; p <= total && hits < 200; p++) {
-      if (my !== findToken) return;
-      const s = await pageString(p), i = s.toLowerCase().indexOf(lc);
-      if (i >= 0) { hits++; side.append(el('div', { className: 'pv-hit', onclick: () => show(p) }, el('b', {}, `p. ${p}`), ` ${i > 30 ? '…' : ''}${s.slice(Math.max(0, i - 30), i + q.length + 50)}…`)); }
+let viewerLibP = null;
+function loadPdfViewerLib() {
+  if (viewerLibP) return viewerLibP;
+  viewerLibP = (async () => {
+    const lib = await loadPdfjs();
+    globalThis.pdfjsLib = lib; // the viewer components look for the engine here
+    if (!document.querySelector('link[data-pdfviewer]')) {
+      const css = el('link', { rel: 'stylesheet', href: 'mind-pdf://p/web/pdf_viewer.css' }); css.dataset.pdfviewer = '1';
+      await new Promise((res) => { css.onload = css.onerror = res; document.head.append(css); });
     }
-    head.textContent = hits ? `${hits} page${hits === 1 ? '' : 's'} with “${q}”` : pdf.scanned ? 'No text layer to search: this PDF is made of pictures' : `No match for “${q}”`;
-    show(n); // redraw so the matches on this page light up
-  }
-  let findT = 0; findIn.oninput = () => { clearTimeout(findT); findT = setTimeout(findAll, 300); };
-  num.onchange = () => show(+num.value || 1);
+    return { lib, V: await import('mind-pdf://p/web/pdf_viewer.mjs') };
+  })();
+  viewerLibP.catch(() => { viewerLibP = null; });
+  return viewerLibP;
+}
+const PV_ZOOMS = [['page-width', 'Fit width'], ['page-fit', 'Whole page'], ['auto', 'Automatic'], ['0.5', '50%'], ['0.75', '75%'], ['1', '100%'], ['1.25', '125%'], ['1.5', '150%'], ['2', '200%'], ['3', '300%']];
 
-  const zoomBy = (f) => { zoom = (zoom || curScale) * f; show(n); };
+async function openPdfViewer(it, startPage = 0, query = '', opts = {}) { // opts.direct: opened straight from a card, so closing goes back to the grid (not to the details)
+  const pdf = it.pdf; let lib, V, doc;
+  try { ({ lib, V } = await loadPdfViewerLib()); doc = await openPdfDoc(pdf.file); } catch { return toast('Could not open this PDF. The stored file may be missing.'); }
+  const total = doc.numPages, E = lib.AnnotationEditorType;
+  const btn = (t, title, fn, cls = '') => el('button', { className: `pv-btn${cls ? ' ' + cls : ''}`, title, 'aria-label': title, onclick: fn }, t);
+
+  /* the page area: pdf.js wants a scrolling box with a .pdfViewer inside */
+  const viewerDiv = el('div', { className: 'pdfViewer' });
+  const scroll = el('div', { className: 'pv-scroll', tabIndex: 0 }, viewerDiv);
+  const eventBus = new V.EventBus();
+  const linkService = new V.PDFLinkService({ eventBus, externalLinkTarget: V.LinkTarget.BLANK, externalLinkRel: 'noopener noreferrer nofollow' }); // web links open in your browser
+  const findController = new V.PDFFindController({ eventBus, linkService });
+  const viewer = new V.PDFViewer({
+    container: scroll, viewer: viewerDiv, eventBus, linkService, findController,
+    textLayerMode: 1, removePageBorders: true, annotationMode: lib.AnnotationMode.ENABLE_FORMS, annotationEditorMode: E.NONE,
+    annotationEditorHighlightColors: 'yellow=#FFFF98,green=#53FFBC,blue=#80EBFF,pink=#FFCBE6,red=#FF4F5F',
+  });
+  linkService.setViewer(viewer);
+
+  /* toolbar */
+  const num = el('input', { className: 'pv-num', type: 'number', min: 1, max: total, value: 1, 'aria-label': 'Page number' });
+  const zoomSel = el('select', { className: 'pv-zoom', 'aria-label': 'Zoom' }, ...PV_ZOOMS.map(([v, t]) => el('option', { value: v }, t)), el('option', { value: 'custom', hidden: true }, ''));
+  const findIn = el('input', { className: 'pv-find', placeholder: 'Find in this PDF…', value: query, 'aria-label': 'Find in this PDF' });
+  const findCount = el('span', { className: 'pv-of pv-count' });
+  const saveBtn = btn('Save a copy with marks', 'Save a new PDF that includes your highlights, drawings, notes and filled-in forms', saveMarked, 'pv-save'); saveBtn.hidden = true;
+  const tools = [['Highlight', E.HIGHLIGHT, 'Highlight text: select words on the page'], ['Draw', E.INK, 'Draw on the page'], ['Note', E.FREETEXT, 'Click on the page to type a note']]
+    .map(([t, mode, title]) => { const b = btn(t, title, () => setTool(mode)); b.dataset.mode = mode; return b; });
+  let tool = E.NONE;
+  async function setTool(mode) {
+    mode = tool === mode ? E.NONE : mode;
+    try { viewer.annotationEditorMode = { mode }; } catch { return; }
+    tool = mode; tools.forEach((b) => b.classList.toggle('on', +b.dataset.mode === mode));
+  }
+  let saved = true;
+  doc.annotationStorage.onSetModified = () => { saved = false; saveBtn.hidden = false; };
+  async function saveMarked() {
+    try {
+      const bytes = await doc.saveDocument();
+      const name = (pdf.name || `${it.title || 'document'}.pdf`).replace(/\.pdf$/i, '') + ' (marked).pdf';
+      if (await window.mind.pdfSaveBytes({ name, bytes })) { saved = true; toast('Copy saved with your marks'); }
+    } catch { toast('Could not save a copy of this PDF'); }
+  }
+
+  /* side panel: contents (the PDF's own outline) and page previews */
+  const side = el('div', { className: 'pv-side' }); side.hidden = true;
+  const tabs = el('div', { className: 'pv-tabs' }), sideBody = el('div', { className: 'pv-sidebody' });
+  side.append(tabs, sideBody);
+  const outline = await doc.getOutline().catch(() => null);
+  let thumbObs = null;
+  function showOutline() {
+    sideBody.replaceChildren();
+    const tree = (items, depth) => items.forEach((o) => {
+      const row = el('div', { className: 'pv-hit pv-toc', style: `padding-left:${10 + depth * 14}px`, title: o.title || '' }, o.title || '(untitled)');
+      row.onclick = () => { if (o.dest) linkService.goToDestination(o.dest); else if (o.url) window.mind.openExternal(o.url); };
+      sideBody.append(row); if (o.items?.length && depth < 6) tree(o.items, depth + 1);
+    });
+    tree(outline || [], 0);
+  }
+  function showThumbs() {
+    sideBody.replaceChildren(); thumbObs?.disconnect();
+    thumbObs = new IntersectionObserver((entries) => entries.forEach(async (e) => {
+      if (!e.isIntersecting || e.target.dataset.done) return; e.target.dataset.done = '1';
+      try {
+        const pg = await doc.getPage(+e.target.dataset.p), vp = pg.getViewport({ scale: 1 }), sc = 150 / vp.width, v2 = pg.getViewport({ scale: sc });
+        const c = e.target.querySelector('canvas'); c.width = Math.round(v2.width); c.height = Math.round(v2.height);
+        await pg.render({ canvasContext: c.getContext('2d'), viewport: v2, canvas: c, background: '#ffffff' }).promise;
+      } catch { /* the reader was closed */ }
+    }), { root: sideBody, rootMargin: '300px' });
+    for (let p = 1; p <= total; p++) {
+      const t = el('div', { className: 'pv-thumb', onclick: () => { viewer.currentPageNumber = p; } }, el('canvas', { width: 150, height: 194 }), el('span', { className: 'meta' }, String(p)));
+      t.dataset.p = p; sideBody.append(t); thumbObs.observe(t);
+    }
+    markThumb();
+  }
+  const markThumb = () => sideBody.querySelectorAll('.pv-thumb').forEach((t) => t.classList.toggle('on', +t.dataset.p === viewer.currentPageNumber));
+  let sideTab = outline?.length ? 'contents' : 'pages';
+  function drawTabs() {
+    tabs.replaceChildren(...[outline?.length ? ['contents', 'Contents'] : null, ['pages', 'Pages']].filter(Boolean)
+      .map(([k, t]) => el('button', { className: `pv-tab${sideTab === k ? ' on' : ''}`, onclick: () => { sideTab = k; drawTabs(); } }, t)));
+    sideTab === 'contents' ? showOutline() : showThumbs();
+  }
+  const toggleSide = () => { side.hidden = !side.hidden; if (!side.hidden) drawTabs(); else thumbObs?.disconnect(); };
+
+  /* find: pdf.js lights up every match on every page and steps through them */
+  const find = (type = '', findPrevious = false) => {
+    const q = findIn.value.trim();
+    eventBus.dispatch('find', { source: null, type, query: q, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious, matchDiacritics: false });
+    if (!q) findCount.textContent = '';
+  };
+  eventBus.on('updatefindmatchescount', ({ matchesCount: m }) => { findCount.textContent = m.total ? `${m.current} of ${m.total}` : ''; });
+  eventBus.on('updatefindcontrolstate', ({ state, matchesCount: m }) => {
+    if (state === V.FindState.NOT_FOUND) findCount.textContent = pdf.scanned ? 'no text layer' : 'no match';
+    else if (m?.total) findCount.textContent = `${m.current} of ${m.total}`;
+  });
+  let findT = 0; findIn.oninput = () => { clearTimeout(findT); findT = setTimeout(() => find(''), 250); };
+  findIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); find('again', e.shiftKey); } };
+
+  /* page number, zoom, remembering where you were */
+  eventBus.on('pagechanging', ({ pageNumber }) => { num.value = pageNumber; pdf.lastPage = pageNumber; if (!side.hidden && sideTab === 'pages') markThumb(); });
+  eventBus.on('scalechanging', ({ presetValue, scale }) => {
+    if (presetValue && PV_ZOOMS.some(([v]) => v === presetValue)) zoomSel.value = presetValue;
+    else { const o = zoomSel.querySelector('option[value=custom]'); o.textContent = `${Math.round(scale * 100)}%`; zoomSel.value = 'custom'; }
+  });
+  num.onchange = () => { const n = Math.min(total, Math.max(1, +num.value || 1)); viewer.currentPageNumber = n; num.value = n; };
+  zoomSel.onchange = () => { if (zoomSel.value !== 'custom') viewer.currentScaleValue = zoomSel.value; };
+  const zoomBy = (f) => { viewer.currentScale = Math.min(10, Math.max(0.25, viewer.currentScale * f)); };
+  scroll.addEventListener('wheel', (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1); }, { passive: false });
+  const onResize = () => { const v = viewer.currentScaleValue; if (['page-width', 'page-fit', 'auto'].includes(v)) viewer.currentScaleValue = v; };
+
   const onKey = (e) => {
-    if ((e.ctrlKey || e.metaKey) && ['k', 'd'].includes(e.key.toLowerCase())) { e.stopPropagation(); e.preventDefault(); return; } // the reader owns the keyboard while open
-    if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.stopPropagation(); e.preventDefault(); findIn.focus(); findIn.select(); return; }
-    if (e.target.closest?.('input')) return;
-    if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); show(n + 1); }
-    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); show(n - 1); }
-    else if (e.key === 'Home') show(1); else if (e.key === 'End') show(total);
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (mod && ['k', 'd'].includes(k)) { e.stopPropagation(); e.preventDefault(); return; } // the reader owns the keyboard while open
+    if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); if (tool !== E.NONE) setTool(tool); else close(); return; }
+    if (mod && k === 'f') { e.stopPropagation(); e.preventDefault(); findIn.focus(); findIn.select(); return; }
+    if (mod && k === 's' && !saved) { e.stopPropagation(); e.preventDefault(); saveMarked(); return; }
+    if (e.target.closest?.('input,select,textarea,[contenteditable="true"]') || tool !== E.NONE) return;
+    if (e.key === 'ArrowRight' || (e.key === 'PageDown' && !scroll.contains(document.activeElement))) { e.preventDefault(); viewer.nextPage(); }
+    else if (e.key === 'ArrowLeft' || (e.key === 'PageUp' && !scroll.contains(document.activeElement))) { e.preventDefault(); viewer.previousPage(); }
+    else if (e.key === 'Home' && mod) viewer.currentPageNumber = 1; else if (e.key === 'End' && mod) viewer.currentPageNumber = total;
     else if (e.key === '+' || e.key === '=') zoomBy(1.2); else if (e.key === '-') zoomBy(1 / 1.2);
   };
-  const onResize = () => { if (!zoom) { clearTimeout(resizeT); resizeT = setTimeout(() => show(n), 150); } };
   function close() {
-    token++; findToken++; try { task && task.cancel(); } catch { /* nothing running */ }
-    document.removeEventListener('keydown', onKey, true); removeEventListener('resize', onResize);
+    if (!saved && !confirm('You have highlights or notes that are not saved.\n\nClose the PDF and lose them? (Choose Cancel, then "Save a copy with marks" to keep them.)')) return;
+    document.removeEventListener('keydown', onKey, true); removeEventListener('resize', onResize); thumbObs?.disconnect();
+    try { viewer.setDocument(null); linkService.setDocument(null); } catch { /* already torn down */ }
     room.remove(); closePdf(doc); persist(); render(); if (!opts.direct) openItem(it);
   }
   const room = el('div', { id: 'pdfview' },
-    el('div', { className: 'pv-bar' }, btn('← Close', 'Close (Esc)', close), el('span', { className: 'pv-title' }, it.title),
-      btn('‹', 'Previous page (←)', () => show(n - 1)), num, el('span', { className: 'pv-of' }, `/ ${total}`), btn('›', 'Next page (→)', () => show(n + 1)),
-      btn('−', 'Zoom out (-)', () => zoomBy(1 / 1.2)), btn('+', 'Zoom in (+)', () => zoomBy(1.2)), btn('Fit', 'Fit to width', () => { zoom = 0; show(n); }), findIn),
-    el('div', { className: 'pv-stage' }, side, scroll));
+    el('div', { className: 'pv-bar' }, btn('← Close', 'Close (Esc)', close), btn('☰', 'Contents and page previews', toggleSide), el('span', { className: 'pv-title' }, it.title),
+      btn('‹', 'Previous page (←)', () => viewer.previousPage()), num, el('span', { className: 'pv-of' }, `/ ${total}`), btn('›', 'Next page (→)', () => viewer.nextPage()),
+      btn('−', 'Zoom out (-)', () => zoomBy(1 / 1.2)), zoomSel, btn('+', 'Zoom in (+)', () => zoomBy(1.2)),
+      btn('⟳', 'Rotate pages', () => { viewer.pagesRotation = (viewer.pagesRotation + 90) % 360; }),
+      el('span', { className: 'pv-sep' }), ...tools, saveBtn, el('span', { className: 'pv-grow' }),
+      findIn, findCount, btn('↑', 'Previous match (Shift+Enter)', () => find('again', true)), btn('↓', 'Next match (Enter)', () => find('again', false))),
+    el('div', { className: 'pv-stage' }, side, el('div', { className: 'pv-main' }, scroll)));
   $('#overlay').hidden = true; $('#overlay').replaceChildren();
   document.body.append(room); document.addEventListener('keydown', onKey, true); addEventListener('resize', onResize);
-  await show(n); if (query) findAll();
+
+  eventBus.on('pagesinit', () => {
+    viewer.currentScaleValue = 'page-width';
+    const start = Math.min(Math.max(1, startPage || pdf.lastPage || 1), total);
+    if (start > 1) viewer.currentPageNumber = start;
+    if (query) find('');
+    scroll.focus({ preventScroll: true });
+  }, { once: true });
+  viewer.setDocument(doc); linkService.setDocument(doc, null);
 }

@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('mind', {
   pdfOpen: inv('pdf:open'),
   pdfReveal: inv('pdf:reveal'),
   pdfSaveAs: inv('pdf:saveAs'),
+  pdfSaveBytes: inv('pdf:saveBytes'),
   detectUrls: inv('detect:urls'),
   pickVideos: inv('video:pick'),
   fileUrl: inv('file:url'),

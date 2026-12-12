@@ -127,7 +127,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 // The PDF reader (pdf.js) ships inside the app; this serves just its own files (code, fonts, character maps) to the window.
 const pdfjsDir = path.join(__dirname, 'renderer', 'vendor', 'pdfjs');
-const PDFJS_MIME = { '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf', '.icc': 'application/octet-stream' };
+const PDFJS_MIME = { '.css': 'text/css', '.svg': 'image/svg+xml', '.gif': 'image/gif', '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf', '.icc': 'application/octet-stream' };
 // The people/object detection models ship inside the app; this serves just those files (nothing else) to the window.
 const modelDir = path.join(__dirname, 'renderer', 'vendor', 'human', 'models');
 // Smart search and text reading (CLIP, MiniLM, PaddleOCR) ship inside the app; this serves just those files to the window's background workers.
@@ -352,6 +352,14 @@ ipcMain.handle('pdf:saveAs', async (_e, { url, name }) => {
   const f = mediaFile(url, /\.pdf$/i); if (!f) return false;
   const r = await dialog.showSaveDialog({ defaultPath: String(name || 'document.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled) return false; fs.copyFileSync(f, r.filePath); return true;
+});
+ipcMain.handle('pdf:saveBytes', async (_e, { bytes, name } = {}) => { // a copy of a PDF with your marks, made by the reader; your stored copy is never changed
+  if (!(bytes instanceof Uint8Array) || bytes.length < 8 || bytes.length > 1024 * 1024 * 1024) return false;
+  if (Buffer.from(bytes.subarray(0, 5)).toString('latin1') !== '%PDF-') return false; // only ever a PDF
+  const safe = String(name || 'document.pdf').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').slice(0, 150).trim() || 'document.pdf';
+  const r = await dialog.showSaveDialog({ defaultPath: /\.pdf$/i.test(safe) ? safe : `${safe}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (r.canceled || !r.filePath) return false;
+  fs.writeFileSync(r.filePath, Buffer.from(bytes)); return true;
 });
 ipcMain.handle('ocr:data', async (_e, dataUrl) => { // recognise text in a page image the window rendered (for scanned PDFs)
   const m = /^data:image\/(png|jpeg);base64,(.+)$/.exec(String(dataUrl || '')); if (!m) return { ok: false };

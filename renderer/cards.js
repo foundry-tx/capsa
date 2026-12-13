@@ -133,3 +133,34 @@ function changePicture(it) {
   };
   inp.click();
 }
+
+/* ---------- optional: a local vision model describes pictures (Track 4) ----------
+   Only when Ollama runs on this computer with a vision model installed (for example: ollama pull gemma3:4b) and AI is
+   not switched off. The picture goes to that local model only. Adds a summary, tags, the main objects and any text. */
+let visionAt = 0, visionModelName = null;
+async function visionReady() {
+  if (Date.now() - visionAt > 10 * 60000) { const s = await window.mind.aiStatus().catch(() => null); visionModelName = s && s.vision; visionAt = Date.now(); }
+  return !!visionModelName;
+}
+async function jpegBase64(src, max = 768) {
+  const img = await loadImg(src), k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
+JOB_STAGES.vision = async (it) => {
+  if (!localImg(it) || it.vlm || !(await visionReady())) return;
+  const r = await window.mind.aiDescribeImage({ image: await jpegBase64(it.image) });
+  if (!r.ok) { if (r.off) return; throw new Error(r.error || 'the local model failed'); }
+  it.vlm = { model: r.model, at: Date.now() };
+  if (r.summary && !it.summary) it.summary = r.summary;
+  if (r.objects?.length) it.aiObjects = r.objects;
+  if (r.text && !it.ocr) it.ocr = r.text;
+  it.tags = [...new Set([...(it.tags || []), ...reuseTags([...(r.tags || []), ...(r.objects || [])])])].slice(0, 60);
+  dirty.add(it.id);
+};
+async function queueVision(limit = 40) { // a few at a time: a vision model on a CPU takes many seconds per picture
+  if (!(await visionReady())) return;
+  live().filter((i) => localImg(i) && !i.vlm && i.analyzed === 1).slice(0, limit).forEach((i) => enqueue(i.id, 'vision'));
+  if (jobChanges.length) { await persistNow(); runJobs(); }
+}

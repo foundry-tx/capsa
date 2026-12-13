@@ -45,40 +45,21 @@ function nearestColor(hex) {
 }
 const COLOR_WORDS = new Set([...COLOR_TABLE.flatMap(([n, f]) => [n.toLowerCase(), f]), 'grey']);
 // Does this item contain a (meaningful amount of the) named color? Powers searches like "blue" or "coral".
+// A colour word ("cobalt", "terracotta", "blue"), a hex code, or "color:<either>" finds pictures with that colour among
+// their main colours, judged by perceptual distance; a family word ("blue") also takes every shade of that family.
 function colorMatches(it, word) {
-  if (word === 'grey') word = 'gray';
-  if (!COLOR_WORDS.has(word)) return false;
+  const target = Colour.colourTarget(word); if (!target) return false;
+  if (Colour.itemDistance(it, target, 10) < Colour.MATCH(target)) return true;
+  let w = String(word).toLowerCase().replace(/^colou?r:/, ''); if (w === 'grey') w = 'gray';
+  if (!FAMILIES.has(w)) return false;
   const pal = it.palette && it.palette.length ? it.palette : it.color ? [{ hex: it.color, pct: 100 }] : [];
-  return pal.some((p) => { if (p.pct < 10) return false; const c = nearestColor(p.hex); return c.name.toLowerCase() === word || c.family === word; });
+  return pal.some((p) => { const hex = typeof p === 'string' ? p : p.hex, pct = typeof p === 'string' ? 100 : p.pct; return pct >= 10 && nearestColor(hex).family === w; });
 }
+const FAMILIES = new Set(COLOR_TABLE.map(([, f]) => f));
 
-// k-means over a sample of the pixels: the 5 main colors and how much of the picture each covers
-function extractPalette(data, k = 5) {
-  const all = []; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 128) all.push([data[i], data[i + 1], data[i + 2]]);
-  if (!all.length) return [];
-  const step = Math.max(1, Math.floor(all.length / 3000)), S = []; for (let i = 0; i < all.length; i += step) S.push(all[i]);
-  const d2 = (p, c) => (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2;
-  const cent = [S[Math.floor(S.length / 2)].slice()];
-  while (cent.length < k) { // start from well-spread colors
-    let best = null, bd = -1;
-    for (const p of S) { let d = Infinity; for (const c of cent) d = Math.min(d, d2(p, c)); if (d > bd) { bd = d; best = p; } }
-    if (bd < 400) break; cent.push(best.slice());
-  }
-  const assign = new Array(S.length).fill(0);
-  for (let iter = 0; iter < 8; iter++) {
-    const sum = cent.map(() => [0, 0, 0, 0]);
-    S.forEach((p, i) => { let b = 0, bd = Infinity; cent.forEach((c, j) => { const d = d2(p, c); if (d < bd) { bd = d; b = j; } }); assign[i] = b; sum[b][0] += p[0]; sum[b][1] += p[1]; sum[b][2] += p[2]; sum[b][3]++; });
-    cent.forEach((c, j) => { if (sum[j][3]) { c[0] = sum[j][0] / sum[j][3]; c[1] = sum[j][1] / sum[j][3]; c[2] = sum[j][2] / sum[j][3]; } });
-  }
-  const counts = cent.map(() => 0); assign.forEach((a) => counts[a]++);
-  const merged = [];
-  cent.map((c, j) => ({ rgb: c, n: counts[j] })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).forEach((x) => {
-    const lab = rgbToLab(...x.rgb), m = merged.find((y) => dLab(y.lab, lab) < 14);
-    if (m) m.n += x.n; else merged.push({ ...x, lab });
-  });
-  const total = merged.reduce((s, x) => s + x.n, 0);
-  return merged.sort((a, b) => b.n - a.n).map((x) => ({ hex: rgbToHex(...x.rgb), pct: Math.round((100 * x.n) / total) }));
-}
+// The main colours of a picture and how much of it each covers: OKLAB median cut, ranked by what the eye notices (color.js).
+const PALETTE_V = 2; // bump to recompute every picture's colours in the background
+const extractPalette = (data, k = 6) => Colour.paletteOf(data, k);
 
 /* =====================================================================
    Images: what kind is it, how big, which colors, which others look alike
@@ -332,23 +313,24 @@ const needsAnalysis = (it) => !it.trashed && localImg(it) && it.analyzed !== 1;
 // Pictures analysed before previews existed only get their size and preview filled in, plus their colour palette if it is
 // missing (an earlier version's clean-up dropped palettes by mistake). Tags and everything else are left alone.
 // thV marks it tried, so a broken file is never retried forever.
-const needsThumb = (it) => !it.trashed && localImg(it) && it.analyzed === 1 && it.thV !== 1;
+const needsThumb = (it) => !it.trashed && localImg(it) && it.analyzed === 1 && (it.thV !== 1 || it.palV !== PALETTE_V);
 async function thumbItem(it) {
   try {
     const a = await analyzeImage(it.image, it.title || '');
     if (a) {
       if (!(it.w > 0 && it.h > 0)) { it.w = a.w; it.h = a.h; }
       if (a.th) it.th = a.th;
-      if (!Array.isArray(it.palette) || !it.palette.length) { it.palette = a.palette; if (!it.color && a.palette[0]) it.color = a.palette[0].hex; }
+      if (it.palV !== PALETTE_V && a.palette.length) { it.palette = a.palette; it.color = a.palette[0].hex; } // perceptual colours (Track 4)
     }
   } catch { /* unreadable file: the card keeps a plain placeholder */ }
-  it.thV = 1; dirty.add(it.id);
+  it.thV = 1; it.palV = PALETTE_V; dirty.add(it.id);
 }
 const needsOcr = (it) => !it.trashed && it.type === 'image' && (!it.ocrDone || (!it.ocr && it.ocrV !== 2 && typeof smartOcrReady === 'function' && smartOcrReady())) && typeof it.image === 'string' && it.image.startsWith('mind-media://') && !/\.svg$/i.test(it.image);
 
 function applyAnalysis(it, a) {
   it.analyzed = 1; it.w = a.w; it.h = a.h; it.palette = a.palette; it.hash = a.hash; it.thV = 1; if (a.th) it.th = a.th;
   if (a.palette[0]) it.color = a.palette[0].hex;
+  it.palV = PALETTE_V;
   if (it.type === 'image') {
     it.imageKind = a.kind; addDetectTag(it, a.kind);
     const r = a.w / a.h; addDetectTag(it, r > 2.2 ? 'panorama' : r > 1.15 ? 'landscape' : r < 0.87 ? 'portrait' : 'square');
@@ -390,7 +372,7 @@ async function detectQueue() {
         await Promise.all(batch.map(analyzeItem)); persist(); if (++round % 10 === 0 && $('#overlay').hidden) render(); continue;
       }
       const tb = db.items.filter(needsThumb).slice(0, 24);
-      if (tb.length) { setStatus(`Making picture previews… ${db.items.filter(needsThumb).length} left`); await Promise.all(tb.map(thumbItem)); persist(); continue; }
+      if (tb.length) { setStatus(`Updating picture previews and colours… ${db.items.filter(needsThumb).length} left`); await Promise.all(tb.map(thumbItem)); persist(); continue; }
       if (objectsEnabled() && !objectsBroken) {
         const o = db.items.find(needsObjects);
         if (o) { setStatus(`Finding people and objects… ${db.items.filter(needsObjects).length} left`); await runObjects(o); persist(); if (++round % 5 === 0 && $('#overlay').hidden) render(); continue; }
@@ -450,7 +432,9 @@ function detectChipsEl(it) {
   if (it.textColors?.length) chips.push(el('span', { className: 'dots' }, it.textColors.slice(0, 6).map((h) => el('i', { title: `${nearestColor(h).name} ${h}`, style: `background:${h}` }))));
   return chips.length ? el('div', { className: 'dchips' }, chips) : null;
 }
-const swatchBtn = (hex) => el('button', { className: 'sw', title: `${nearestColor(hex).name} ${hex}. Click to copy`, onclick: (e) => { e.stopPropagation(); navigator.clipboard?.writeText(hex).catch(() => {}); toast(`${nearestColor(hex).name} ${hex} copied`); } }, el('i', { style: `background:${hex}` }), el('span', {}, nearestColor(hex).name));
+const swatchBtn = (hex) => el('button', { className: 'sw', title: `${nearestColor(hex).name} ${hex}. Click to find this colour, right-click to copy`,
+  onclick: (e) => { e.stopPropagation(); state = { ...state, view: 'all', color: hex, query: '' }; $('#search').value = ''; closeModal(); syncSwatches(); toast(`Showing things in ${nearestColor(hex).name.toLowerCase()} ${hex}`); },
+  oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); navigator.clipboard?.writeText(hex).catch(() => {}); toast(`${hex} copied`); } });
 
 function detectedPanel(it) {
   const rows = [];

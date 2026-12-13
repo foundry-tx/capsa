@@ -271,8 +271,10 @@ function visible() {
   if (state.type) list = list.filter((i) => i.type === state.type);
   if (state.query) list = list.filter((i) => matches(i, state.query));
   if (state.color) {
-    list = list.filter((i) => i.color).sort((a, b) => colorDist(a.color, state.color) - colorDist(b.color, state.color));
-    if (state.view !== 'moodboard') list = list.filter((i) => colorDist(i.color, state.color) < 140);
+    const target = Colour.hexToOklab(state.color), dOf = new Map(); // perceptual distance to the closest of each item's main colours
+    for (const i of list) if (i.color || i.palette?.length) dOf.set(i, Colour.itemDistance(i, target, 6));
+    list = list.filter((i) => dOf.has(i)).sort((a, b) => dOf.get(a) - dOf.get(b));
+    if (state.view !== 'moodboard') list = list.filter((i) => dOf.get(i) < 20);
   } else if (state.view === 'moodboard') list.sort((a, b) => hueOf(a.color) - hueOf(b.color));
   return list;
 }
@@ -744,6 +746,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if
   sortItems(db.items.filter((i) => !i.section)); // sort anything saved before sections existed
   detectTextAll(); detectQueue(); // colors, kinds and text for anything saved before detection existed
   runJobs(); // work left over from last time (a page saved while offline, the app closed mid-fetch)
+  setTimeout(queueVision, 20000); // pictures for a local vision model, if one is installed
   tagVideosByUrl(db.items.filter((i) => i.type === 'link' && !i.trashed)).then(() => persist());
   pdfQueue(); // finish reading any PDFs that were added but not yet processed
 })();

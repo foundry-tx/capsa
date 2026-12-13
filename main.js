@@ -502,6 +502,7 @@ const aiEnv = () => { const s = readSettings(); return { fetch: net.fetch.bind(n
   key: () => (s.aiKey ? safeStorage.decryptString(Buffer.from(s.aiKey, 'base64')) : '') }; };
 ipcMain.handle('ai:enrich', async (_e, { title, text } = {}) => ai.enrich(aiEnv(), { title: String(title || '').slice(0, 500), text: String(text || '') }));
 ipcMain.handle('ai:status', () => ai.status(aiEnv()));
+ipcMain.handle('ai:describeImage', (_e, { image } = {}) => ai.describeImage(aiEnv(), { image }));
 ipcMain.handle('ai:setProvider', (_e, { provider, model } = {}) => {
   if (!['auto', 'off', 'ollama', 'anthropic'].includes(provider)) return false;
   const s = readSettings(); s.aiProvider = provider; if (typeof model === 'string') s.ollamaModel = model.slice(0, 100); writeSettings(s); return true;

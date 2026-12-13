@@ -14,7 +14,7 @@ function parseReply(text) {
   if (!m) throw new Error('The model did not answer in the expected format.');
   const out = JSON.parse(m[0]);
   const tags = (Array.isArray(out.tags) ? out.tags : []).map((t) => String(t).toLowerCase().trim().slice(0, 40)).filter(Boolean).slice(0, 6);
-  return { ok: true, summary: String(out.summary || '').slice(0, 600), tags };
+  return { ok: true, summary: String(out.summary || '').slice(0, 600), tags, _raw: m[0] };
 }
 const withTimeout = (ms) => AbortSignal.timeout(ms);
 
@@ -45,7 +45,7 @@ const providers = {
         const r = await env.fetch(`${OLLAMA}/api/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: withTimeout(120000),
           body: JSON.stringify({ model, prompt: PROMPT(item.title, item.text), stream: false, format: 'json', options: { temperature: 0.2 } }) });
         if (!r.ok) return { ok: false, error: `Ollama answered HTTP ${r.status}` };
-        return { ...parseReply((await r.json()).response), provider: 'ollama', model };
+        const { _raw, ...out } = parseReply((await r.json()).response); return { ...out, provider: 'ollama', model };
       } catch (e) { return { ok: false, error: String(e.message || e) }; }
     },
   },
@@ -59,11 +59,33 @@ const providers = {
           body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 300, messages: [{ role: 'user', content: PROMPT(item.title, item.text) }] }) });
         const j = await r.json();
         if (!r.ok) return { ok: false, error: (j.error && j.error.message) || `HTTP ${r.status}` };
-        return { ...parseReply(j.content && j.content[0] && j.content[0].text), provider: 'anthropic' };
+        const { _raw, ...out } = parseReply(j.content && j.content[0] && j.content[0].text); return { ...out, provider: 'anthropic' };
       } catch (e) { return { ok: false, error: String(e.message || e) }; }
     },
   },
 };
+
+// Pictures are described only by a local vision model through Ollama; they are never sent to a paid service.
+const VISION = /llava|bakllava|vision|moondream|minicpm-v|qwen[\d.]*-?vl|gemma3|gemma4|granite3\.2-vision|smolvlm|florence/i;
+const visionModel = (models, wanted) => (wanted && models.includes(wanted) && VISION.test(wanted) ? wanted : models.find((n) => VISION.test(n) && !/embed/i.test(n)) || null);
+const IMAGE_PROMPT = 'Describe this picture for a personal library. Reply with JSON only: {"summary":"one short sentence","tags":["3-8 short lowercase tags"],"objects":["main things visible"],"text":"any readable text, or empty"}';
+async function describeImage(env, { image }) {
+  if (env.provider === 'off' || env.provider === 'anthropic') return { ok: false, off: true, error: 'Picture descriptions use a local model only.' };
+  if (typeof image !== 'string' || !/^[A-Za-z0-9+/=]+$/.test(image) || image.length > 8e6) return { ok: false, error: 'Not a picture.' };
+  const models = await ollamaModels(env.fetch);
+  if (!models) return { ok: false, off: true, error: 'Ollama is not running on this computer.' };
+  const model = visionModel(models, env.visionModel);
+  if (!model) return { ok: false, off: true, error: 'No local vision model is installed.' };
+  try {
+    const r = await env.fetch(`${OLLAMA}/api/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: withTimeout(180000),
+      body: JSON.stringify({ model, prompt: IMAGE_PROMPT, images: [image], stream: false, format: 'json', options: { temperature: 0.1 } }) });
+    if (!r.ok) return { ok: false, error: `Ollama answered HTTP ${r.status}` };
+    const base = parseReply((await r.json()).response), raw = JSON.parse(String(base._raw || '{}'));
+    const list = (v) => (Array.isArray(v) ? v : []).map((t) => String(t).toLowerCase().trim().slice(0, 40)).filter(Boolean).slice(0, 10);
+    delete base._raw;
+    return { ...base, objects: list(raw.objects), text: typeof raw.text === 'string' ? raw.text.slice(0, 4000) : '', provider: 'ollama', model };
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+}
 
 // env: { fetch, provider: 'auto' | 'off' | 'ollama' | 'anthropic', hasKey: bool, key: () => string, ollamaModel }
 async function enrich(env, item) {
@@ -74,7 +96,8 @@ async function enrich(env, item) {
 async function status(env) {
   const models = await ollamaModels(env.fetch);
   const active = env.provider === 'off' ? 'off' : env.provider === 'ollama' ? 'ollama' : env.provider === 'anthropic' ? 'anthropic' : models ? 'ollama' : env.hasKey ? 'anthropic' : 'off';
-  return { provider: env.provider || 'auto', active, ollama: !!models, models: models || [], model: models ? pickModel(models, env.ollamaModel) : null };
+  return { provider: env.provider || 'auto', active, ollama: !!models, models: models || [], model: models ? pickModel(models, env.ollamaModel) : null,
+    vision: models && env.provider !== 'off' && env.provider !== 'anthropic' ? visionModel(models, env.visionModel) : null };
 }
 
-module.exports = { enrich, status, parseReply, pickModel, OLLAMA };
+module.exports = { enrich, status, describeImage, parseReply, pickModel, visionModel, OLLAMA };

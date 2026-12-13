@@ -110,3 +110,22 @@ test('the chosen local model is used when installed; otherwise a general one is 
   assert.equal(ai.pickModel(['bge-m3', 'phi4-mini'], 'missing'), 'phi4-mini');
   assert.equal(ai.pickModel(['nomic-embed-text'], ''), null);
 });
+
+/* ---------- local picture descriptions ---------- */
+test('pictures are described only by a local vision model, never sent to Anthropic', async () => {
+  const net = fakeNet({ ollama: true, models: ['qwen2.5:3b', 'gemma3:4b'], reply: '{"summary":"A dog on a beach.","tags":["Dog","beach"],"objects":["dog","ball"],"text":""}' });
+  const r = await ai.describeImage(env(net, { hasKey: true }), { image: 'aGVsbG8=' });
+  assert.equal(r.ok, true); assert.equal(r.model, 'gemma3:4b'); assert.deepEqual(r.objects, ['dog', 'ball']); assert.deepEqual(r.tags, ['dog', 'beach']);
+  const sent = net.calls.find((c) => c.url.endsWith('/api/generate')); assert.deepEqual(sent.body.images, ['aGVsbG8=']);
+  assert.ok(!net.calls.some((c) => c.url.includes('anthropic')));
+  const off = await ai.describeImage(env(net, { provider: 'anthropic', hasKey: true }), { image: 'aGVsbG8=' });
+  assert.equal(off.off, true);
+});
+
+test('no vision model or no Ollama: nothing happens; a non-picture is refused', async () => {
+  assert.equal((await ai.describeImage(env(fakeNet({ ollama: true, models: ['qwen2.5:3b'] })), { image: 'aGVsbG8=' })).off, true);
+  assert.equal((await ai.describeImage(env(fakeNet()), { image: 'aGVsbG8=' })).off, true);
+  assert.equal((await ai.describeImage(env(fakeNet({ ollama: true, models: ['llava'] })), { image: '<script>' })).ok, false);
+  const st = await ai.status(env(fakeNet({ ollama: true, models: ['llava:7b', 'llama3.2'] })));
+  assert.equal(st.vision, 'llava:7b');
+});

@@ -50,8 +50,12 @@ branding or assets.
 - Each PDF gets its first page as a cover, page count, author, a summary and searchable text. Scanned PDFs (pictures of
   pages) are read with OCR. Invoices, research papers, résumés and books (ISBN) are recognised and filed for you
 - A link to a PDF is downloaded and kept as a real PDF
-- Built-in reader: page by page, zoom, and Find across the whole file with the matches highlighted. It remembers
-  where you stopped. You can also open it in your PDF app, show the file, or save a copy
+- Built-in reader, built on pdf.js's own viewer (the PDF reader inside Firefox): every page in one scroll, text you can
+  select and copy, working links (web links open in your browser), the PDF's contents and page previews in a side panel,
+  Find with every match lit up, zoom (also `Ctrl`+scroll), rotate, and filling in forms. It remembers where you stopped.
+- Mark up PDFs: **Highlight** text, **Draw**, or add a **Note** on a page, then **Save a copy with marks** (`Ctrl+S`) to
+  write a new PDF that includes them. Capsa never changes its own stored copy, and warns you before closing with unsaved marks.
+  You can also open a PDF in your PDF app, show the file, or save a plain copy
 - The library search covers the first ~60,000 characters of each PDF; the reader's Find covers the whole file
 
 ### Detection

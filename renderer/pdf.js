@@ -273,7 +273,7 @@ async function openPdfViewer(it, startPage = 0, query = '', opts = {}) { // opts
       .map(([k, t]) => el('button', { className: `pv-tab${sideTab === k ? ' on' : ''}`, onclick: () => { sideTab = k; drawTabs(); } }, t)));
     sideTab === 'contents' ? showOutline() : showThumbs();
   }
-  const toggleSide = () => { side.hidden = !side.hidden; if (!side.hidden) drawTabs(); else thumbObs?.disconnect(); };
+  const toggleSide = () => { side.hidden = !side.hidden; if (!side.hidden) drawTabs(); else thumbObs?.disconnect(); requestAnimationFrame(onResize); }; // the page area changed width: refit
 
   /* find: pdf.js lights up every match on every page and steps through them */
   const find = (type = '', findPrevious = false) => {

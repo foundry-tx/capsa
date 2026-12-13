@@ -329,6 +329,9 @@ details.ocr pre{white-space:pre-wrap;font:400 12.5px/1.55 ui-monospace,Consolas,
 .pv-bar{display:flex;align-items:center;gap:8px;padding:10px 160px 10px 16px;border-bottom:1px solid var(--line);background:var(--card);flex-wrap:nowrap;-webkit-app-region:drag}
 .pv-bar>*{-webkit-app-region:no-drag}
 .pv-title{font:italic 400 24px var(--display);max-width:26vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 8px}
+#pdfview .pv-title{min-width:90px;flex-shrink:1}
+#pdfview .pv-bar{gap:6px;padding-right:150px}
+#pdfview .pv-find{min-width:110px;flex-shrink:1}
 .pv-btn{min-width:36px;height:34px;padding:0 12px;border-radius:99px;border:1px solid var(--line);font:600 15px var(--head);white-space:nowrap}
 .pv-btn:hover{border-color:var(--accent);color:var(--accent)}
 .pv-num{width:58px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);text-align:center;font:inherit;outline:0}

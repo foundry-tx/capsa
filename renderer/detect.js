@@ -226,6 +226,7 @@ async function detectTextAll() {
 
 // Saving pasted text: if it is clearly a quote, keep it as one (with its author)
 function captureText(text) {
+  const hx = hexList(text); if (hx) return savePalette(hx); // only colour codes: a palette card
   const q = detectQuote(text);
   if (q) {
     saveNote(q.text, '', 'quote', { author: q.author, site: q.author });
@@ -256,6 +257,11 @@ function applyWebDetection(it, m) {
   else if (m.price || m.product) it.kind = 'product';
   else if (m.readMin >= 3) it.kind = 'article';
   else if (isRepoUrl(it.url)) it.kind = 'repo';
+  if (m.entity && typeof m.entity === 'object') { // typed details from the page's own structured data
+    it.entity = m.entity; const k = ENTITY_KIND[m.entity['@type']];
+    if (k && (!it.kind || it.kind === 'article' || ['recipe', 'book', 'movie', 'tv', 'game', 'home', 'paper', 'repo'].includes(k)) && !(m.video && /^(YouTube|Vimeo|TikTok|Twitch)$/.test(m.video.provider))) it.kind = k; // a recipe page with a clip is still a recipe
+    if (k && k !== 'product') addDetectTag(it, k);
+  }
   if (m.pdfFile) { // a linked PDF is kept as a real file and read like any other PDF
     it.pdf = { file: m.pdfFile, name: m.title || 'document.pdf', size: m.pdfSize || 0, pages: 0, done: false, autoTitle: true };
     it.title = String(it.title || '').replace(/\.pdf$/i, '');

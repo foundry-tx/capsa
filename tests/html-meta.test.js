@@ -53,3 +53,10 @@ test('JSON-LD blocks are found by the linear scanner', () => {
   const ld = w.parseLd('<script type="application/ld+json">{"@type":"VideoObject"}</script><script>var a=1</script><script type=\'application/ld+json\'>{"@type":"Product"}</script>');
   assert.ok(ld.video && ld.product);
 });
+
+test('reader text skips tags whose quoted attributes hold ">" or whole templates (Wikipedia), without reading them as text', () => {
+  const { readerText } = require('../html-meta');
+  const big = `<p>Alexandria is a major city in Egypt <sup data-mw='{"wt":"{{cite web|url=http://x.com/a>b|title=T}}"}' typeof="mw:Transclusion">[1]</sup> on the Mediterranean coast of the country.</p>`;
+  const t = readerText(big);
+  assert.ok(t.startsWith('Alexandria is a major city in Egypt')); assert.ok(!/cite web|data-mw|typeof/.test(t));
+});

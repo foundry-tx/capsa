@@ -82,6 +82,15 @@ function titleOf(html) {
 const SKIP = new Set(['script', 'style', 'nav', 'header', 'footer', 'aside', 'form', 'noscript', 'svg', 'iframe', 'template']);
 
 // Text of the page's <p> paragraphs (inside <article> or <main> when there is one), clutter removed.
+// End of the tag that starts at `lt`: the first ">" outside quoted attribute values, or -1. Scans each character once.
+function tagEnd(html, lt, to) {
+  let q = '';
+  for (let k = lt + 1; k < to; k++) {
+    const c = html[k];
+    if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") { if (html[k - 1] === '=' || /\s/.test(html[k - 1]) || html[k - 2] === '=') q = c; } else if (c === '>') return k;
+  }
+  return -1;
+}
 function readerText(html, { maxParas = 80, minLen = 60, maxChars = 300000 } = {}) {
   html = String(html || '');
   const lower = lowerAscii(html);
@@ -108,9 +117,10 @@ function readerText(html, { maxParas = 80, minLen = 60, maxChars = 300000 } = {}
     if (inP && buf.length < 20000) buf += html.slice(i, stop);
     if (stop >= to) break;
     if (lower.startsWith('<!--', lt)) { const e = lower.indexOf('-->', lt + 4); i = e === -1 ? to : e + 3; continue; }
-    const gt = lower.indexOf('>', lt + 1);
+    let gt = lower.indexOf('>', lt + 1);
     if (gt === -1) break; // no closing ">" anywhere after this point
-    if (gt - lt > MAX_TAG) { i = lt + 1; continue; }
+    if (/['"]/.test(html.slice(lt, gt)) || gt - lt > MAX_TAG) gt = tagEnd(html, lt, to); // a quoted value may hold ">" (Wikipedia keeps whole templates in attributes)
+    if (gt === -1) break;
     let j = lt + 1; const closing = lower[j] === '/'; if (closing) j++;
     let k = j; while (k < gt && ((lower.charCodeAt(k) >= 97 && lower.charCodeAt(k) <= 122) || (lower.charCodeAt(k) >= 48 && lower.charCodeAt(k) <= 57))) k++;
     const name = lower.slice(j, k);

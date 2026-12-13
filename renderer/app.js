@@ -202,6 +202,7 @@ JOB_STAGES.fetch = async (item) => {
     if (m.image) item.color = await dominantColor(m.image);
   } else { item.tags = [...new Set([...(item.tags || []), 'link', new URL(url).hostname.replace(/^www\./, '').split('.')[0]])]; await tagVideoByUrl(item); }
   if (keepTitle) item.title = keepTitle;
+  if (!item.image && !item.video && !item.pdf && !item.noShot && (m.ok ? m.fileKind !== 'image' && !m.fileKind : /^HTTP (4|5)\d\d/.test(m.error || ''))) enqueue(item.id, 'shot'); // no picture (or the page refused a plain fetch): take one of the page in a real browser
   delete item.fetching; autoSection(item); dirty.add(item.id);
   enhance(item, true); detectQueue(); pdfQueue();
 };
@@ -220,7 +221,7 @@ function saveNote(text, title = '', type = 'note', extra = {}) {
   retag(it); refreshTextDetection(it); autoSection(it); db.items.unshift(it); persist(); return it;
 }
 function saveHighlight(src, text) {
-  saveNote(text, '', 'quote', { url: src.url, site: src.site || src.title }); render(); toast('Highlight saved');
+  saveNote(text, '', 'quote', { url: src.url, site: src.site || src.title, kind: 'highlight', from: src.id }); render(); toast('Highlight saved');
 }
 function retag(it) {
   if (it.type === 'note' || it.type === 'quote' || it.type === 'capsule') it.tags = [...new Set([it.type, ...(it.manualTags || []), ...keywords(`${it.title} ${it.text}`, 3, it.title)])];
@@ -435,21 +436,23 @@ function openPalette() {
 const previewText = (t) => String(t).replace(/^(\s*)[-*] \[ \]/gm, '$1\u2610').replace(/^(\s*)[-*] \[[xX]\]/gm, '$1\u2611');
 function cardEl(it) {
   if (isSealed(it)) return sealedCardEl(it);
-  const c = el('div', { className: `card ${it.type}${it.pinned ? ' pinned' : ''}` });
+  const c = el('div', { className: `card ${it.type}${it.pinned ? ' pinned' : ''}${it.kind === 'highlight' ? ' highlight' : ''}${it.kind === 'palette' ? ' palette' : ''}` });
   if (it.swatch && it.color) c.append(el('div', { className: 'swatch', style: `background:${it.color}` }));
   if (it.image) c.append(coverEl(it));
   const pad = el('div', { className: 'pad' });
   if (sectionOf(it) !== 'inbox') pad.append(secChipEl(it));
   if (it.type !== 'image' && it.type !== 'quote' && it.title) pad.append(el('h3', {}, it.title));
   const body = it.type === 'note' || it.type === 'quote' ? it.text : it.summary || it.text;
-  if (body) pad.append(codeBlockEl(it) || el('p', {}, previewText(body)));
-  const src = [it.site || (it.url && new URL(it.url).hostname), it.kind, it.fetching ? 'fetching details…' : ''].filter(Boolean).join(' · ');
+  const strip = it.kind === 'palette' && swatchStripEl(it);
+  if (strip) pad.append(strip); else if (body) pad.append(codeBlockEl(it) || el('p', {}, previewText(body)));
+  const facts = entityFacts(it); if (facts) pad.append(el('div', { className: 'facts-line' }, facts));
+  const src = [it.site || (it.url && new URL(it.url).hostname), it.kind === 'palette' ? '' : it.kind, it.fetching ? 'fetching details…' : ''].filter(Boolean).join(' · ');
   if (src) pad.append(el('div', { className: 'src' }, src));
   const dc = detectChipsEl(it); if (dc) pad.append(dc);
   if (it.tags?.length) pad.append(el('div', { className: 'tags' }, it.tags.slice(0, 4).map((t) => el('span', {}, t))));
   c.append(pad);
   c.append(el('button', { className: 'pin', title: 'Pin to the top', onclick: (e) => { e.stopPropagation(); it.pinned = !it.pinned; persist(); render(); } }, '★'));
-  const pb = paletteBarEl(it); if (pb) c.append(pb);
+  const pb = it.kind !== 'palette' && paletteBarEl(it); if (pb) c.append(pb);
   if (state.select?.has(it.id)) c.classList.add('sel');
   c.dataset.id = it.id;
   c.onclick = () => (state.select ? toggleSelect(it, c) : openWithMorph(it, c));
@@ -517,6 +520,12 @@ async function newSpace() {
 /* ---------- detail / focus modal ---------- */
 function closeModal() {
   if (pendingAsk) { pendingAsk(null); pendingAsk = null; }
+  if (blankNote) { // a new note closed without anything written in it leaves no empty card behind
+    const it = blankNote; blankNote = null;
+    if (it.type === 'note' && !String(it.title || '').trim() && !String(it.text || '').trim() && !it.image && !(it.manualTags || []).length && db.items.includes(it)) {
+      db.items = db.items.filter((i) => i !== it); snap.delete(it.id); dirty.delete(it.id); gone.add(it.id); persist();
+    }
+  }
   const shut = () => { $('#overlay').hidden = true; $('#overlay').replaceChildren(); render(); };
   const id = morphId; morphId = null;
   const modal = $('#overlay').firstElementChild;
@@ -554,6 +563,7 @@ function openItem(it) {
     side.append(el('h2', {}, it.title), el('div', { className: 'meta' }, [it.site, it.kind, new Date(it.created).toLocaleDateString()].filter(Boolean).join(' · ')));
     if (it.summary) side.append(el('div', { className: 'summary' }, el('b', {}, 'SUMMARY '), it.summary));
     if (it.text) side.append(el('p', {}, it.text));
+    { const en = entityEl(it); if (en) side.append(en); }
     { const dp = detectedPanel(it); if (dp) side.append(dp); }
     side.append(sectionPicker(it));
     const rel = relatedEl(it); if (rel) side.append(rel);
@@ -561,12 +571,8 @@ function openItem(it) {
     if (it.url) row.append(el('button', { className: 'pill', onclick: () => window.mind.openExternal(it.url) }, 'Open'));
     if (it.localPath) row.append(el('button', { className: 'pill', onclick: async () => { const err = await window.mind.openPath(it.localPath); if (err) toast(err); } }, '▶ Play'));
     if (it.pdf && it.pdf.file) pdfButtons(it).forEach((b) => row.append(b));
-    if (it.article) row.append(el('button', { className: 'pill ghost', onclick: () => {
-      side.replaceChildren(el('h2', {}, it.title), el('div', { className: 'reader' }, it.article),
-        el('div', { className: 'row' },
-          el('button', { className: 'pill', onclick: () => { const s = getSelection().toString().trim(); s ? saveHighlight(it, s) : toast('Select text in the article first'); } }, 'Save highlight'),
-          el('button', { className: 'pill ghost', onclick: () => openItem(it) }, '← Back')));
-    } }, 'Read'));
+    if (it.article) row.append(el('button', { className: 'pill ghost', onclick: () => readerView(it, side) }, 'Read'));
+    if (it.type === 'link') row.append(el('button', { className: 'pill ghost', onclick: () => changePicture(it) }, it.image ? 'Change picture' : 'Add picture'));
     if (it.color) row.append(el('button', { className: 'pill ghost', onclick: () => { state.color = it.color; state.view = 'moodboard'; closeModal(); syncSwatches(); } }, 'Moodboard'));
     if (settings.hasKey) row.append(el('button', { className: 'pill ghost', onclick: async () => { toast('Enhancing…'); await enhance(it); openItem(it); } }, '✨ Enhance'));
     row.append(el('button', { className: 'pill ghost', onclick: () => { trashItem(it); closeModal(); } }, 'Delete'));
@@ -710,7 +716,8 @@ addEventListener('keydown', (e) => {
   if (e.key === '/') { e.preventDefault(); search.focus(); }
   if (e.key.toLowerCase() === 'n') { e.preventDefault(); newNote(); }
 });
-function newNote() { openItem(saveNote('', '')); }
+let blankNote = null;
+function newNote() { const it = saveNote('', ''); openItem(it); blankNote = it; }
 $('#newNote').onclick = newNote;
 $('#settingsBtn').onclick = openSettings;
 $('#selectBtn').onclick = () => setSelectMode(!state.select);

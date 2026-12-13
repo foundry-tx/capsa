@@ -85,10 +85,26 @@ function sanitizeItem(raw, opts = {}) {
   }
   if ('video' in it) { const v = plain(it.video, 5000); if (v) { if (v.thumb && !(typeof v.thumb === 'string' && /^https?:\/\//i.test(v.thumb))) delete v.thumb; it.video = v; } else delete it.video; }
   for (const k of ['detected']) if (k in it) { const v = plain(it[k], 50000); if (v) it[k] = v; else delete it[k]; }
+  // typed details from a page: a known @type and short plain values only (strings, numbers, short string lists, a rating)
+  if ('entity' in it) {
+    const e = plain(it.entity, 30000), TYPES = /^(Recipe|Book|Product|Movie|TVEpisode|VideoGame|Property|Repository|Paper)$/;
+    if (e && typeof e['@type'] === 'string' && TYPES.test(e['@type'])) {
+      for (const [k, v] of Object.entries(e)) {
+        if (typeof v === 'string') e[k] = v.slice(0, 2000);
+        else if (typeof v === 'number') { if (!Number.isFinite(v)) delete e[k]; }
+        else if (typeof v === 'boolean') continue;
+        else if (Array.isArray(v)) e[k] = v.filter((x) => typeof x === 'string').map((x) => x.slice(0, 1000)).slice(0, 80);
+        else if (k === 'rating' && isObj(v)) e[k] = { value: Number(v.value) || 0, best: Number(v.best) || 5, count: Number.isFinite(v.count) ? v.count : null };
+        else delete e[k];
+      }
+      it.entity = e;
+    } else delete it.entity;
+  }
+  if ('swatches' in it) { if (Array.isArray(it.swatches)) it.swatches = it.swatches.filter((h) => typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h)).slice(0, 16); else delete it.swatches; }
   if (it.localPath && !(typeof it.localPath === 'string' && opts.isLocalVideo && opts.isLocalVideo(it.localPath))) delete it.localPath;
 
   // anything else we do not know about must be small and plain
-  const known = new Set([...STRING_FIELDS, ...NUMBER_FIELDS, ...BOOL_FIELDS, ...ARRAY_FIELDS, 'id', 'type', 'created', 'updated', 'pdf', 'video', 'detected']);
+  const known = new Set([...STRING_FIELDS, ...NUMBER_FIELDS, ...BOOL_FIELDS, ...ARRAY_FIELDS, 'id', 'type', 'created', 'updated', 'pdf', 'video', 'detected', 'entity', 'swatches']);
   for (const k of Object.keys(it)) {
     if (known.has(k)) continue;
     const v = it[k];

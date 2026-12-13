@@ -13,8 +13,8 @@ const { scan } = require('./importers');
 const ocr = require('./ocr');
 const { pathToFileURL, fileURLToPath } = require('url');
 const { meta, titleOf, readerText, decodeHtml } = require('./html-meta');
-const { checkUrl } = require('./netguard');
-const { parseLd, parseVideo, parsePrice, parseAuthorDate, readingMinutes, videoFromUrl, VIDEO_FILE } = require('./detect-web');
+const { checkUrl, privateHost } = require('./netguard');
+const { parseEntity, repoFromUrl, arxivId, parseLd, parseVideo, parsePrice, parseAuthorDate, readingMinutes, videoFromUrl, VIDEO_FILE } = require('./detect-web');
 
 // A small log file next to the settings (capsa.log, kept under 1 MB). With many people running the app, "it just closed" or "it did nothing"
 // is only fixable if the reason was written down somewhere they can send.
@@ -203,6 +203,80 @@ async function cacheImage(url) {
   } catch { return url; }
 }
 
+/* ---------- page screenshot (for links whose page names no picture) ----------
+   A hidden, sandboxed window in its own in-memory session: no access to Capsa, no downloads, no pop-ups, no permissions,
+   no sound, and no requests to this computer or its network. Cookie and consent banners are hidden with CSS (never
+   accepted). Storage is wiped after every shot, and only one page is open at a time. */
+const SHOT_CSS = `#onetrust-consent-sdk,#onetrust-banner-sdk,#CybotCookiebotDialog,#usercentrics-root,#didomi-host,#truste-consent-track,#qc-cmp2-container,
+.fc-consent-root,.cc-window,.cookie-banner,.cookie-notice,.cookie-consent,#cookie-banner,#cookie-notice,#cookieConsent,#gdpr-banner,.gdpr-banner,
+[id^="sp_message_container"],[aria-label*="cookie" i][role="dialog"],[class*="CookieBanner"],[class*="cookie-consent"],[class*="consent-banner"]{display:none!important}
+html,body{overflow:visible!important}::-webkit-scrollbar{display:none!important}`;
+let shotChain = Promise.resolve(), shotSession = null;
+function shotSes() {
+  if (shotSession) return shotSession;
+  const ses = session.fromPartition('capsa-shot'); // no "persist:" prefix: lives in memory only
+  ses.webRequest.onBeforeRequest((d, cb) => {
+    try { const u = new URL(d.url); if (/^(data|blob):$/.test(u.protocol)) return cb({}); if (!/^https?:$/.test(u.protocol) || privateHost(u.hostname)) return cb({ cancel: true }); } catch { return cb({ cancel: true }); }
+    cb({});
+  });
+  ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
+  ses.setPermissionCheckHandler(() => false);
+  ses.on('will-download', (e) => e.preventDefault());
+  return (shotSession = ses);
+}
+async function screenshot(url) {
+  if (!httpUrl(url) || !(await checkUrl(url)).ok) return { ok: false, error: 'This address cannot be captured.' };
+  const ses = shotSes();
+  const win = new BrowserWindow({ show: false, width: 1280, height: 800, webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false,
+    webSecurity: true, disableDialogs: true, backgroundThrottling: false, spellcheck: false, autoplayPolicy: 'document-user-activation-required' } });
+  const wc = win.webContents; wc.setAudioMuted(true);
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.on('will-navigate', (ev, to) => { try { if (privateHost(new URL(to).hostname)) ev.preventDefault(); } catch { ev.preventDefault(); } });
+  try {
+    await Promise.race([wc.loadURL(url, { userAgent: wc.getUserAgent().replace(/Electron\/\S+\s?|Capsa\/\S+\s?/g, '') }).catch(() => {}), new Promise((r) => setTimeout(r, 20000))]);
+    if (wc.isDestroyed()) return { ok: false, error: 'closed' };
+    await wc.insertCSS(SHOT_CSS).catch(() => {});
+    await new Promise((r) => setTimeout(r, 1500)); // late-loading pictures and fonts
+    const title = String(wc.getTitle() || '').trim().slice(0, 300);
+    if (/just a moment|attention required|access denied|are you a robot|captcha|verify you are human|security check|request blocked|403 forbidden|not found/i.test(title)) return { ok: false, error: 'The page showed nothing but a check.' };
+    const img = await wc.capturePage();
+    if (img.isEmpty()) return { ok: false, error: 'The page showed nothing.' };
+    const small = img.resize({ width: 1024 }), { width, height } = small.getSize();
+    const jpg = small.toJPEG(80);
+    if (jpg.length < 6000) return { ok: false, error: 'The page was blank.' }; // a white or empty page is not worth a picture
+    return { ok: true, image: media.put(jpg, 'jpg'), w: width, h: height, title: /^https?:/.test(title) ? '' : title };
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+  finally { if (!win.isDestroyed()) win.destroy(); ses.clearStorageData().catch(() => {}); ses.clearCache().catch(() => {}); }
+}
+ipcMain.handle('web:shot', (_e, url) => { const run = shotChain.then(() => screenshot(String(url || ''))); shotChain = run.catch(() => {}); return run; });
+
+// A PDF from the web, kept as a local file. Null when it is not reachable or not really a PDF.
+async function fetchPdf(url) {
+  try {
+    if (!httpUrl(url) || !(await checkUrl(url)).ok) return null;
+    const r = await net.fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) });
+    if (!r.ok || (r.url && r.url !== url && !(await checkUrl(r.url)).ok)) return null;
+    const buf = await readCapped(r, 120e6);
+    return buf && buf.subarray(0, 1024).includes('%PDF-') ? { file: media.put(buf, 'pdf'), size: buf.length } : null;
+  } catch { return null; }
+}
+// Public numbers for a code repository, from the host's free public API (no key, no account). Missing numbers are left out.
+async function repoStats({ host, owner, name }) {
+  const api = host === 'github.com' ? `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`
+    : host === 'codeberg.org' ? `https://codeberg.org/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`
+    : `https://gitlab.com/api/v4/projects/${encodeURIComponent(owner + '/' + name)}`;
+  try {
+    const r = await net.fetch(api, { headers: { ...UA, accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return {};
+    const j = JSON.parse((await readCapped(r, 2e6)).toString('utf8'));
+    const num = (v) => (Number.isFinite(v) ? v : null), str = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+    const out = { stars: num(j.stargazers_count ?? j.stars_count ?? j.star_count), forks: num(j.forks_count ?? j.forks), language: str(j.language, 40),
+      license: str(j.license && (j.license.spdx_id || j.license.name), 40), about: str(j.description, 500), updatedAt: str(j.pushed_at || j.updated_at || j.last_activity_at, 30), archived: j.archived === true || undefined };
+    for (const k of Object.keys(out)) if (out[k] == null || out[k] === '') delete out[k];
+    return out;
+  } catch { return {}; }
+}
+
 // Fetch a URL, extract metadata + a clutter-free reader text (the "smart bookmark" pipeline).
 ipcMain.handle('web:fetch', async (_e, url) => {
   try {
@@ -240,8 +314,14 @@ ipcMain.handle('web:fetch', async (_e, url) => {
     const ld = parseLd(html), article = articleText, video = parseVideo(html, url, ld);
     if (video && !image && video.thumb) image = await cacheImage(video.thumb);
     if (video && !image && video.provider === 'YouTube' && video.id) image = await cacheImage(`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`);
+    const entity = parseEntity(html, res.url || url, ld);
+    let pdfFile = '', pdfSize = 0;
+    if (entity && entity['@type'] === 'Paper') { // an arXiv paper: keep the paper itself, so it survives link rot and can be read and searched
+      const r = await fetchPdf(`https://arxiv.org/pdf/${entity.arxiv}`); if (r) { pdfFile = r.file; pdfSize = r.size; }
+    }
+    if (entity && entity['@type'] === 'Repository') Object.assign(entity, await repoStats(entity)); // stars, language, licence
     return { ok: true, title, image, description, site, type, article, product: !!price || !!ld.product, video, price: parsePrice(html, ld),
-      recipe: !!ld.recipe, book: !!ld.book, ...parseAuthorDate(html, ld), readMin: readingMinutes(article) };
+      recipe: !!ld.recipe, book: !!ld.book, ...parseAuthorDate(html, ld), readMin: readingMinutes(article), entity, pdfFile, pdfSize };
   } catch (e) {
     return { ok: false, error: String(e.message || e) };
   }

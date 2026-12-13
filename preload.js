@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('mind', {
   aiEnrich: inv('ai:enrich'),
   aiStatus: inv('ai:status'),
   aiSetProvider: inv('ai:setProvider'),
+  screenshot: inv('web:shot'),
   jobsDue: inv('jobs:due'),
   jobsWake: inv('jobs:wake'),
   jobsStats: inv('jobs:stats'),

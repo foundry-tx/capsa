@@ -457,7 +457,7 @@ function cardEl(it) {
   const pb = it.kind !== 'palette' && paletteBarEl(it); if (pb) c.append(pb);
   if (state.select?.has(it.id)) c.classList.add('sel');
   c.dataset.id = it.id;
-  c.onclick = () => (state.select ? toggleSelect(it, c) : openWithMorph(it, c));
+  c.onclick = (e) => { if (e.shiftKey && !state.select) { state.select = new Set(); renderBulk(); } if (state.select) { toggleSelect(it, c); renderBulk(); } else openWithMorph(it, c); }; // Shift+click starts selecting
   return c;
 }
 
@@ -474,24 +474,11 @@ function render() {
   if (state.view === 'tasks') { renderTasks(grid); return; }
   if (state.view === 'graph') { renderGraph(grid); return; }
   if (state.view === 'insights') { renderInsights(grid); return; }
-  if (state.view === 'serendipity') {
-    const wrap = el('div', { className: 'serendipity' });
-    if (!live().length) wrap.append(el('p', {}, 'Nothing to rediscover yet.'));
-    else {
-      const old = live().sort((a, b) => (a.seen || a.created) - (b.seen || b.created)).slice(0, 8);
-      const it = old[Math.floor(Math.random() * old.length)]; it.seen = Date.now(); dirty.add(it.id); persist();
-      wrap.append(el('p', { className: 'meta' }, 'Something you may have forgotten'), cardEl(it),
-        el('div', { className: 'row', style: 'justify-content:center' },
-          el('button', { className: 'pill', onclick: () => render() }, 'Keep'),
-          el('button', { className: 'pill ghost', onclick: () => { trashItem(it); render(); toast('Moved to Trash'); } }, 'Forget'),
-          el('button', { className: 'pill ghost', onclick: render }, 'Next')));
-    }
-    grid.style.columns = '1'; grid.append(wrap); return;
-  }
+  if (state.view === 'serendipity') { grid.style.columns = '1'; renderDeck(grid); return; } // deep.js: one forgotten thing at a time
   if (state.view === 'spaces') {
     f.append(el('button', { className: 'pill', onclick: newSpace }, '+ Smart Collection'));
     if (typeof suggestButton === 'function') f.append(suggestButton());
-    db.spaces.forEach((s) => f.append(el('span', { className: `chip${state.space === s.id ? ' on' : ''}`, onclick: () => { state.space = state.space === s.id ? null : s.id; render(); }, oncontextmenu: async (e) => { e.preventDefault(); if (!(await ask(`Delete the collection "${s.name}"?`, [], 'Delete'))) return; /* its items are not touched */ db.spaces = db.spaces.filter((x) => x !== s); db.deleted['space:' + s.id] = Date.now(); state.space = null; persist(); render(); } }, `${s.name}  ·  ${s.rule}`)));
+    db.spaces.forEach((s) => f.append(el('span', { className: `chip space-chip${state.space === s.id ? ' on' : ''}`, style: s.color ? `--sc:${s.color}` : '', onclick: () => { state.space = state.space === s.id ? null : s.id; render(); }, oncontextmenu: async (e) => { e.preventDefault(); if (!(await ask(`Delete the collection "${s.name}"?`, [], 'Delete'))) return; /* its items are not touched */ db.spaces = db.spaces.filter((x) => x !== s); db.deleted['space:' + s.id] = Date.now(); state.space = null; persist(); render(); } }, `${s.name}  ·  ${s.rule}`)));
     if (!state.space) { grid.append(el('p', { className: 'meta', style: 'padding:20px' }, 'Collections auto-collect everything matching their rule (keywords, tags, or dates like "last month"). With smart search on, they also gather things by meaning, and "Suggest collections" finds themes in your library. Click to open, right-click to delete.')); return; }
   }
   if (state.view === 'tags') {
@@ -512,11 +499,12 @@ function highlight(root, q) {
   if (!words.length) return; const re = new RegExp(`(${words.join('|')})`, 'gi');
   root.querySelectorAll('.card h3,.card p').forEach((n) => { if (!n.querySelector('a.ext-link') && re.test(n.textContent)) n.innerHTML = n.textContent.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(re, '<mark>$1</mark>'); re.lastIndex = 0; });
 }
+const SPACE_COLORS = ['#c8202c', '#e07a1f', '#d4a72c', '#4f9a52', '#1f8f8a', '#2f6fd6', '#7b4fc9', '#c2456e', '#6b6f76'];
 async function newSpace() {
   const v = await ask('New Smart Collection', [{ key: 'name', label: 'Name' }, { key: 'rule', label: 'Auto-collect items matching…', hint: 'Keywords, tags, or a date like "this month". Leave empty to use the name.' }], 'Create');
   if (!v || !v.name) return;
   const name = v.name, rule = v.rule || v.name.toLowerCase();
-  db.spaces.push({ id: uid(), name, rule }); persist(); render();
+  db.spaces.push({ id: uid(), name, rule, color: SPACE_COLORS[db.spaces.length % SPACE_COLORS.length] }); persist(); render();
 }
 
 /* ---------- detail / focus modal ---------- */
@@ -568,6 +556,7 @@ function openItem(it) {
     { const en = entityEl(it); if (en) side.append(en); }
     { const dp = detectedPanel(it); if (dp) side.append(dp); }
     side.append(sectionPicker(it));
+    if (typeof collectionsEl === 'function') { const cs = collectionsEl(it); if (cs) side.append(cs); }
     const rel = relatedEl(it); if (rel) side.append(rel);
     const row = el('div', { className: 'row' });
     if (it.url) row.append(el('button', { className: 'pill', onclick: () => window.mind.openExternal(it.url) }, 'Open'));
@@ -617,7 +606,7 @@ function openItem(it) {
     pvBtn.onclick = () => { const show = pv.hidden; if (show) pv.innerHTML = mdToHtml(area.value); pv.hidden = !show; area.hidden = show; pvBtn.textContent = show ? 'Edit' : 'Preview'; };
     row.insertBefore(pvBtn, row.children[1] || null);
     row.insertBefore(el('button', { className: 'pill ghost', onclick: () => openFocusRoom(it) }, 'Focus'), row.children[1] || null);
-    side.append(title, area, pv, bl, detectedPanel(it) || '', sectionPicker(it), tagrow, relatedEl(it) || '', row);
+    side.append(title, area, pv, bl, detectedPanel(it) || '', sectionPicker(it), tagrow, (typeof collectionsEl === 'function' && collectionsEl(it)) || '', relatedEl(it) || '', row);
     refreshLinks(); paintTags(); setTimeout(() => area.focus(), 30);
   }
   modal.append(side); openOverlay(modal);

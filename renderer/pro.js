@@ -15,7 +15,7 @@ const fmtBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFix
      screen moves.
    ===================================================================== */
 const MASONRY = { s: [170, 7], m: [240, 5], l: [330, 4] }; // card size -> [narrowest lane, most lanes]
-const laneMemo = new Map(); // lane count -> Map(item id -> lane)
+const laneMemo = new Map(); // list + lane count -> Map(item id -> lane): each search or view keeps its own, so a filtered list never inherits holes
 let lastGridKey = '';
 const heightMemo = new Map(); // item id -> { w: lane width, h: card height, img: picture height inside it }
 // A picture's frame keeps the shape it was first shown with for the rest of the session, even if its real size becomes
@@ -35,7 +35,8 @@ function paginate(list, grid) {
   function layout() {
     const W = grid.clientWidth - padL - padR, [minW, maxN] = MASONRY[state.size] || MASONRY.m;
     lanes = Math.max(1, Math.min(maxN, Math.floor((W + GAP) / (minW + GAP)))); laneW = (W - GAP * (lanes - 1)) / lanes;
-    let memo = laneMemo.get(lanes); if (!memo) laneMemo.set(lanes, (memo = new Map()));
+    const mk = `${key}|${lanes}`; let memo = laneMemo.get(mk);
+    if (!memo) { if (laneMemo.size > 40) laneMemo.delete(laneMemo.keys().next().value); laneMemo.set(mk, (memo = new Map())); }
     const bottom = new Array(lanes).fill(0); pos = new Array(list.length);
     for (let i = 0; i < list.length; i++) {
       const it = list[i], h = guess(it);
@@ -64,7 +65,7 @@ function paginate(list, grid) {
       for (const i of fresh) {
         const it = list[i], h = els.get(i).offsetHeight;
         heightMemo.set(it.id, { w: laneW, h, img: coverH(it, laneW) });
-        laneMemo.get(lanes).set(it.id, pos[i].lane);
+        laneMemo.get(`${key}|${lanes}`)?.set(it.id, pos[i].lane);
         if (Math.abs(h - pos[i].h) > 0.5) changed = true;
       }
       if (!changed) break;

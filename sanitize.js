@@ -129,7 +129,12 @@ function sanitizeData(d, opts = {}) {
   const out = { items: [...items.values()] };
   if (Array.isArray(d.spaces)) {
     out.spaces = d.spaces.slice(0, 500).filter((s) => isObj(s) && typeof s.id === 'string' && ID_RE.test(s.id) && !BAD_KEYS.has(s.id) && typeof s.name === 'string' && typeof s.rule === 'string')
-      .map((s) => ({ id: s.id, name: s.name.slice(0, 200), rule: s.rule.slice(0, 1000) }));
+      .map((s) => {
+        const o = { id: s.id, name: s.name.slice(0, 200), rule: s.rule.slice(0, 1000) };
+        if (typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color)) o.color = s.color;
+        for (const k of ['include', 'exclude']) if (Array.isArray(s[k])) { const v = s[k].filter((x) => typeof x === 'string' && ID_RE.test(x)).slice(0, 20000); if (v.length) o[k] = v; }
+        return o;
+      });
   }
   if (isObj(d.deleted)) {
     out.deleted = {};

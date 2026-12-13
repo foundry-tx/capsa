@@ -458,3 +458,31 @@ details.ocr pre{white-space:pre-wrap;font:400 12.5px/1.55 ui-monospace,Consolas,
 .modal .reader[data-font=sans]{font-family:var(--body)}
 .modal .reader[data-tone=sepia]{background:oklch(95% 0.03 80);color:oklch(30% 0.03 60)}
 .modal .reader[data-tone=night]{background:oklch(20% 0.005 260);color:oklch(88% 0.005 260)}
+
+/* ---------- Track 5: search pills, collections, pinned dock, Rediscover deck, link suggestions ---------- */
+#chips{position:absolute;left:8px;top:50%;transform:translateY(-50%);display:flex;gap:4px;max-width:60%;overflow:hidden;z-index:1}
+#chips:empty{display:none}
+.qchip{border:0;border-radius:99px;background:var(--accent-soft);color:var(--accent);font:inherit;font-size:12.5px;padding:3px 10px;cursor:pointer;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.qchip i{font-style:normal;opacity:.7}
+.qchip:hover{background:var(--accent);color:#fff}
+.save-coll{margin-left:auto}
+.space-chip{--sc:var(--muted)}
+.space-chip::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--sc);margin-right:6px;vertical-align:1px}
+.drow.colls .coll-list{display:flex;flex-wrap:wrap;gap:5px}
+.coll{--sc:var(--muted);border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:99px;font:inherit;font-size:12px;padding:2px 10px;cursor:pointer}
+.coll.on{border-color:var(--sc);color:var(--text);background:color-mix(in oklch,var(--sc) 14%,transparent)}
+#dock{margin:0 28px 14px;border:1px solid var(--line);border-radius:14px;padding:6px 10px;background:var(--card)}
+#dock.drop{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+#dock.closed{padding:2px 10px}
+.dock-head{border:0;background:none;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;padding:4px 0}
+.dock-row{display:flex;gap:8px;overflow-x:auto;padding:4px 0 6px;scrollbar-width:thin;min-height:44px;align-items:center}
+.dock-item{flex:0 0 auto;display:flex;align-items:center;gap:8px;max-width:220px;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:10px;padding:5px 10px 5px 5px;font:inherit;font-size:12.5px;cursor:grab;text-align:left}
+.dock-item.over{border-color:var(--accent)}
+.dock-item img,.dock-item>i{width:30px;height:30px;border-radius:6px;object-fit:cover;flex:0 0 30px;background:var(--line)}
+.dock-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.deck{max-width:460px;margin:24px auto;text-align:center}
+.deck .card{text-align:left;cursor:pointer}
+.linkpop{position:fixed;z-index:200;min-width:240px;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:4px;font-size:13px}
+.linkpop .lp{padding:6px 10px;border-radius:7px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.linkpop .lp.on{background:var(--accent-soft);color:var(--accent)}
+.linkpop .lp.new{color:var(--muted);font-style:italic}

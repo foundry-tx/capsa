@@ -89,6 +89,14 @@ language and shown as a snippet with a Copy button. Links are sorted by website 
 their words and file names. Move any item yourself, edit the keywords and websites for each section, or add your own.
 Automatic sorting is a best guess, so check it.
 
+### Search, collections and shortcuts
+- **Pills:** press Enter after a word to turn it into a filter, then keep typing to narrow it (`shoes` Enter `blue`). Backspace removes the last pill, Esc clears them.
+- **Syntax:** `cats || dogs` (either), `-red` and `-"in stock"` (leave out; a colour word also leaves out that colour), `"exact phrase"`, `tag:travel` or `#travel`, `site:github.com`, `type:recipe`, `color:cobalt` or `color:#c4622d`, `object:dog` (things the local vision model saw), `text:invoice` (text read from pictures and PDFs), `format:png`, `created:2024-05`, `created:2024-05-01..2024-06-15`, `before:` / `after:`, `published:2023`, `pinned`, `trash`, and words like `notes`, `images`, `quotes`, `highlights`, `recipes`, `books`, `pdfs`, `todos`, `repos`. Plain words keep the ranked, typo-tolerant search; dates such as `last week`, `in march` and `may 19th` work too.
+- **Collections:** any search can be saved as a collection with "Save as collection". It keeps filling itself, has a colour, and you can add or keep out single items by hand from an item's detail view.
+- **Pinned:** a dock under the search bar holds what you are working on. Drag a card onto it to pin it, and drag inside it to reorder.
+- **Rediscover:** one forgotten item at a time. → keeps it, ← sends it to the Trash (for 30 days).
+- **Keys:** `/` or Enter to search, `N` new note, Ctrl/⌘+Enter to finish a note, Ctrl/⌘+Shift+F focus mode, ← → to move between open items, Shift+click to select several, Esc to close. Typing `[[` in a note suggests items to link, or creates a new linked note.
+
 ### Built for large libraries
 
 - No limits on notes, quotes, images or links beyond your free disk space. Tested with 5,000+ items, and the interface

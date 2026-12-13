@@ -75,6 +75,9 @@ class Store {
         CREATE TABLE IF NOT EXISTS jobs(item_id TEXT NOT NULL, stage TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
           tries INTEGER NOT NULL DEFAULT 0, error TEXT, run_after INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL, PRIMARY KEY(item_id, stage));
         CREATE INDEX IF NOT EXISTS jobs_due ON jobs(status, run_after);`);
+      // A collection's colour and its hand-picked additions and removals (JSON). A new column, not a new layout version:
+      // older versions of Capsa read and write collections without it.
+      if (!db.prepare('PRAGMA table_info(spaces)').all().some((c) => c.name === 'extra')) db.exec('ALTER TABLE spaces ADD COLUMN extra TEXT');
       this.migrate(db);
       return db;
     };
@@ -120,7 +123,10 @@ class Store {
   load() {
     const items = [];
     for (const r of this.db.prepare('SELECT data FROM items ORDER BY created DESC').all()) { try { items.push(JSON.parse(r.data)); } catch { /* one unreadable row must not hide the rest */ } }
-    const spaces = this.db.prepare('SELECT id,name,rule FROM spaces ORDER BY pos').all().map((r) => ({ ...r }));
+    const spaces = this.db.prepare('SELECT id,name,rule,extra FROM spaces ORDER BY pos').all().map(({ extra, ...r }) => {
+      let x = null; try { x = extra ? JSON.parse(extra) : null; } catch { /* a damaged extra is ignored */ }
+      return x && typeof x === 'object' ? { ...r, ...spaceExtra(x) } : { ...r };
+    });
     const deleted = Object.fromEntries(this.db.prepare('SELECT id,ts FROM deleted').all().map((r) => [r.id, r.ts]));
     const theme = this.db.prepare("SELECT value FROM meta WHERE key='theme'").get()?.value || null;
     let sections = null;
@@ -153,8 +159,8 @@ class Store {
       }
       if (spaces) {
         db.exec('DELETE FROM spaces');
-        const sp = db.prepare('INSERT INTO spaces(id,name,rule,pos) VALUES(?,?,?,?)');
-        spaces.forEach((s, i) => { if (s && s.id != null) sp.run(String(s.id), String(s.name ?? ''), String(s.rule ?? ''), i); }); // a damaged collection is repaired, never a reason to refuse the whole save
+        const sp = db.prepare('INSERT INTO spaces(id,name,rule,pos,extra) VALUES(?,?,?,?,?)');
+        spaces.forEach((s, i) => { if (s && s.id != null) { const x = spaceExtra(s); sp.run(String(s.id), String(s.name ?? ''), String(s.rule ?? ''), i, Object.keys(x).length ? JSON.stringify(x) : null); } }); // a damaged collection is repaired, never a reason to refuse the whole save
       }
       if (sections) db.prepare("INSERT INTO meta(key,value) VALUES('sections',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(sections));
       if (theme) db.prepare("INSERT INTO meta(key,value) VALUES('theme',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(theme);
@@ -242,5 +248,13 @@ class Store {
   close() { this.backup(); try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); this.db.close(); } catch {} }
 }
 
+// The optional parts of a collection, cleaned: a colour, and lists of item ids added or removed by hand.
+function spaceExtra(s) {
+  const out = {}, ids = (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && x.length <= 200))].slice(0, 20000) : []);
+  if (typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color)) out.color = s.color;
+  const inc = ids(s.include), exc = ids(s.exclude);
+  if (inc.length) out.include = inc; if (exc.length) out.exclude = exc;
+  return out;
+}
 Store.MAX_TRIES = 8;
 module.exports = { Store };

@@ -20,13 +20,15 @@ const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 
 const snap = new Map();
 const sigOf = (it) => { const { updated, seen, article, pdfText, ...rest } = it; return JSON.stringify(rest); }; // article text never changes after saving, so skip it: keeps saves fast with huge libraries
 const dirty = new Set(); // ids to upsert into the database
+const jobChanges = []; // background work to record, saved in the same transaction as the items
 const gone = new Set();  // ids to delete from the database
 function stamp() { db.items.forEach((it) => { const s = sigOf(it); if (snap.get(it.id) !== s) { snap.set(it.id, s); it.updated = Date.now(); dirty.add(it.id); } }); }
 function takeChange() {
   stamp();
-  const change = { upsert: db.items.filter((i) => dirty.has(i.id)), remove: [...gone], spaces: db.spaces, deleted: db.deleted, theme: db.theme, sections: db.sections };
+  const jobs = jobChanges.splice(0);
+  const change = { upsert: db.items.filter((i) => dirty.has(i.id)), remove: [...gone], spaces: db.spaces, deleted: db.deleted, theme: db.theme, sections: db.sections, jobs };
   const ids = [...dirty], rm = [...gone]; dirty.clear(); gone.clear();
-  return { change, restore: () => { ids.forEach((i) => dirty.add(i)); rm.forEach((i) => gone.add(i)); } };
+  return { change, restore: () => { ids.forEach((i) => dirty.add(i)); rm.forEach((i) => gone.add(i)); jobChanges.unshift(...jobs); } };
 }
 let syncDirty = true; // something changed here that the shared sync folder has not received yet
 let saveTimer, failStreak = 0;
@@ -38,6 +40,7 @@ async function flush() {
     clearTimeout(saveTimer); saveTimer = setTimeout(async () => { saveTimer = null; await flush(); if (!failStreak) syncSoon(); }, Math.min(30000, 2000 * failStreak));
   }
 }
+const persistNow = () => { clearTimeout(saveTimer); saveTimer = null; return flush().then(syncSoon); }; // new items: on disk at once, not 250 ms later
 const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(async () => { saveTimer = null; await flush(); syncSoon(); }, 250); };
 // Closing the window must never drop the last edit: write synchronously if anything is still waiting (including after a failed save).
 addEventListener('beforeunload', () => { if (saveTimer || dirty.size || gone.size) { clearTimeout(saveTimer); window.mind.saveSync(takeChange().change); } });
@@ -125,22 +128,66 @@ function hueOf(h) {
   return k * 60;
 }
 // Optional: richer summaries/tags via the user's own API key (configured in Settings).
+// New tags from the AI reuse the library's existing spelling: "recipes" becomes "recipe" if that is already a tag, and so on.
+function reuseTags(tags) {
+  const have = new Map(); for (const i of db.items) for (const t of i.tags || []) have.set(tagKey(t), t);
+  return [...new Set(tags.map((t) => have.get(tagKey(t)) || t))];
+}
+const tagKey = (t) => String(t).toLowerCase().replace(/[\s_-]+/g, ' ').trim().replace(/(ies)$/, 'y').replace(/([^s])s$/, '$1');
 async function enhance(it, quiet) {
-  if (!settings.hasKey || it.type === 'image') return;
+  if (it.type === 'image') return;
   const r = await window.mind.aiEnrich({ title: it.title, text: it.article || it.text });
-  if (!r.ok) { if (!quiet) toast(r.error); return; }
-  if (it.type === 'note' || it.type === 'quote') it.manualTags = [...new Set([...(it.manualTags || []), ...r.tags])];
-  else { it.summary = r.summary || it.summary; it.tags = [...new Set([...(it.tags || []), ...r.tags])]; }
+  if (!r.ok) { if (!quiet && !r.off) toast(r.error); return; } // switched off or not available: Capsa's own summary and tags stay
+  const tags = reuseTags(r.tags);
+  if (it.type === 'note' || it.type === 'quote') it.manualTags = [...new Set([...(it.manualTags || []), ...tags])];
+  else { it.summary = r.summary || it.summary; it.tags = [...new Set([...(it.tags || []), ...tags])]; }
   retag(it); autoSection(it); persist(); if ($('#overlay').hidden) render(); if (!quiet) toast('Enhanced with AI');
 }
 
 /* ---------- saving ---------- */
+/* ---------- background jobs ----------
+   Saving never waits for the network or for analysis: the item is stored at once, together with a job row in the same
+   transaction, and the work happens here afterwards. Jobs survive restarts, are retried with back-off when they fail
+   (for example while offline), and are safe to run twice. */
+const JOB_STAGES = {}; // stage name -> async (item) => void; throws to retry later
+function enqueue(id, stage) { jobChanges.push({ item: id, stage, op: 'add' }); }
+let jobsRunning = false, jobTimer = 0;
+async function runJobs() {
+  if (jobsRunning) return; jobsRunning = true; clearTimeout(jobTimer);
+  let next = null;
+  try {
+    for (let guard = 0; guard < 50; guard++) {
+      const r = await window.mind.jobsDue(); next = r.next;
+      if (!r.due.length) break;
+      for (const j of r.due) {
+        const it = db.items.find((i) => i.id === j.item), fn = JOB_STAGES[j.stage];
+        if (!it || it.trashed || !fn) { jobChanges.push({ item: j.item, stage: j.stage, op: 'done' }); continue; } // nothing left to do
+        try { await fn(it); jobChanges.push({ item: j.item, stage: j.stage, op: 'done' }); }
+        catch (e) { jobChanges.push({ item: j.item, stage: j.stage, op: 'fail', error: String(e && e.message || e) }); }
+        await persistNow();
+      }
+      if ($('#overlay').hidden) render();
+    }
+  } finally { jobsRunning = false; }
+  if (next) jobTimer = setTimeout(runJobs, Math.max(1000, next - Date.now() + 50));
+}
+addEventListener('online', async () => { await window.mind.jobsWake(); runJobs(); }); // back online: retry waiting fetches now
+
 async function saveUrl(url) {
   const dupe = findByUrl(url);
   if (dupe) { if (dupe.trashed) restoreItem(dupe); render(); toast('Already in your mind'); return openItem(dupe); }
-  toast('Saving…');
-  const m = await window.mind.fetchPage(url);
-  const item = { id: uid(), type: 'link', url, created: Date.now(), pinned: false, title: url, text: '', tags: [], color: null };
+  let host = url; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { /* keep the url */ }
+  const item = { id: uid(), type: 'link', url, created: Date.now(), pinned: false, title: url, text: '', tags: ['link'], color: null, site: host, fetching: true };
+  autoSection(item); db.items.unshift(item); enqueue(item.id, 'fetch');
+  const saved = persistNow(); render(); toast('Saved'); await saved;
+  runJobs(); return item;
+}
+// Stage "fetch": read the saved page and fill in title, picture, summary, tags and detections. Throws (to retry later) only when
+// the page could not be reached at all; an error page or a non-web link just leaves a plain link.
+JOB_STAGES.fetch = async (item) => {
+  const url = item.url, m = await window.mind.fetchPage(url);
+  if (!m.ok && /fetch failed|network|ERR_(NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|CONNECTION|TIMED_OUT|NETWORK|ADDRESS_UNREACHABLE|PROXY)|ENOTFOUND|EAI_AGAIN|ECONN|timed? ?out|aborted/i.test(String(m.error || ''))) throw new Error(m.error || 'offline'); // not reachable now: try again later
+  const keepTitle = item.title !== url ? item.title : null; // the user renamed it while it was being fetched
   if (m.ok) {
     item.title = m.title || url; item.text = m.description || ''; item.image = m.image; item.site = m.site; item.article = m.article;
     const blob = `${m.title} ${m.description} ${m.article}`;
@@ -153,10 +200,11 @@ async function saveUrl(url) {
     else if (m.article?.length > 1500) item.kind = 'article';
     applyWebDetection(item, m);
     if (m.image) item.color = await dominantColor(m.image);
-  } else { item.tags = ['link', new URL(url).hostname.replace(/^www\./, '').split('.')[0]]; await tagVideoByUrl(item); }
-  autoSection(item); db.items.unshift(item); persist(); render(); toast(`Saved to ${sectionById(sectionOf(item)).name}`);
+  } else { item.tags = [...new Set([...(item.tags || []), 'link', new URL(url).hostname.replace(/^www\./, '').split('.')[0]])]; await tagVideoByUrl(item); }
+  if (keepTitle) item.title = keepTitle;
+  delete item.fetching; autoSection(item); dirty.add(item.id);
   enhance(item, true); detectQueue(); pdfQueue();
-}
+};
 async function saveImageData(data, name) {
   const url = (await window.mind.storeImage(data)) || data; // saved as a file on disk, never inside the database
   const color = await dominantColor(url);
@@ -395,7 +443,7 @@ function cardEl(it) {
   if (it.type !== 'image' && it.type !== 'quote' && it.title) pad.append(el('h3', {}, it.title));
   const body = it.type === 'note' || it.type === 'quote' ? it.text : it.summary || it.text;
   if (body) pad.append(codeBlockEl(it) || el('p', {}, previewText(body)));
-  const src = [it.site || (it.url && new URL(it.url).hostname), it.kind].filter(Boolean).join(' · ');
+  const src = [it.site || (it.url && new URL(it.url).hostname), it.kind, it.fetching ? 'fetching details…' : ''].filter(Boolean).join(' · ');
   if (src) pad.append(el('div', { className: 'src' }, src));
   const dc = detectChipsEl(it); if (dc) pad.append(dc);
   if (it.tags?.length) pad.append(el('div', { className: 'tags' }, it.tags.slice(0, 4).map((t) => el('span', {}, t))));
@@ -573,6 +621,12 @@ const noteFont = () => { try { return localStorage.getItem('noteFont') || 'book'
 function setNoteFont(k) { try { localStorage.setItem('noteFont', k); } catch { /* storage unavailable */ } document.documentElement.dataset.notefont = k; render(); }
 document.documentElement.dataset.notefont = noteFont();
 async function openSettings() {
+  const aiSt = await window.mind.aiStatus().catch(() => null);
+  const AI_OPTS = [['auto', 'Automatic: local if available, otherwise my key, otherwise off'], ['ollama', 'Local model (Ollama)'], ['anthropic', 'Claude (my API key)'], ['off', 'Off']];
+  const aiRow = el('div', { className: 'row' },
+    el('select', { className: 'field', style: 'width:auto', onchange: async function () { await window.mind.aiSetProvider({ provider: this.value }); toast('Saved'); } },
+      AI_OPTS.map(([k, label]) => el('option', { value: k, selected: (aiSt?.provider || 'auto') === k }, label))),
+    el('span', { className: 'meta' }, !aiSt ? '' : aiSt.ollama ? `Ollama is running${aiSt.model ? `: using ${aiSt.model}` : ', but has no text model yet'}.` : 'Ollama is not running on this computer.'));
   settings = await window.mind.getSettings();
   const st = await window.mind.getStats();
   const statText = `${st.total.toLocaleString()} items (${Object.entries(st.byType).map(([t, n]) => `${n.toLocaleString()} ${t}${n === 1 ? '' : 's'}`).join(', ') || 'none yet'}), ${st.media.files.toLocaleString()} image files, ${fmtBytes(st.dbBytes + st.media.bytes)} on disk`;
@@ -588,7 +642,8 @@ async function openSettings() {
     sec('Sync across devices', el('p', { className: 'meta' }, settings.syncDir ? `Syncing through ${settings.syncDir}` : 'Pick a folder that your cloud drive (OneDrive, Dropbox, iCloud…) keeps in sync. Everything stays between your own devices.'),
       el('div', { className: 'row' }, btn(settings.syncDir ? 'Change folder' : 'Choose folder', async () => { const d = await window.mind.chooseSync(); if (d) { settings = await window.mind.getSettings(); await syncNow(); toast('Sync enabled'); reopen(); } }),
         settings.syncDir ? btn('Stop syncing', async () => { await window.mind.stopSync(); settings = await window.mind.getSettings(); reopen(); }) : '')),
-    sec('AI summaries & tags', el('p', { className: 'meta' }, 'Optional. With your own Anthropic API key, saved links are summarised and tagged by Claude. The text of those items is sent to Anthropic. The key is encrypted on this computer. Without a key, all enrichment stays local.'),
+    sec('AI summaries & tags', el('p', { className: 'meta' }, 'Optional. Capsa always makes its own summaries and tags on this computer. A language model can do better: a free local one through Ollama (nothing leaves this computer), or Claude with your own Anthropic API key (the text of saved items is sent to Anthropic; the key is encrypted here).'),
+      aiRow,
       el('div', { className: 'row' }, keyIn, btn('Save key', async () => { const r = await window.mind.setKey(keyIn.value); if (!r.ok) return toast(r.error); settings = await window.mind.getSettings(); toast('Key saved'); reopen(); }, false),
         settings.hasKey ? btn('Remove', async () => { await window.mind.setKey(''); settings = await window.mind.getSettings(); reopen(); }) : '')),
     sec('Open links with', el('p', { className: 'meta' }, 'Every web link in Capsa opens in this browser.'),
@@ -681,6 +736,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if
   applyTheme(); render(); syncNow(); checkCapsules(); enrichQueue();
   sortItems(db.items.filter((i) => !i.section)); // sort anything saved before sections existed
   detectTextAll(); detectQueue(); // colors, kinds and text for anything saved before detection existed
+  runJobs(); // work left over from last time (a page saved while offline, the app closed mid-fetch)
   tagVideosByUrl(db.items.filter((i) => i.type === 'link' && !i.trashed)).then(() => persist());
   pdfQueue(); // finish reading any PDFs that were added but not yet processed
 })();

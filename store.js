@@ -68,7 +68,13 @@ class Store {
         CREATE INDEX IF NOT EXISTS items_type ON items(type);
         CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY, name TEXT NOT NULL, rule TEXT NOT NULL, pos INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS deleted(id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);`);
+        CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+        -- Background work still to do for an item (fetch a saved page, ...). One row per item and stage, so asking twice never
+        -- doubles the work; written in the same transaction as the item, so a saved item never loses its pending work.
+        -- Added without a layout version bump: older versions of Capsa simply ignore this table.
+        CREATE TABLE IF NOT EXISTS jobs(item_id TEXT NOT NULL, stage TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
+          tries INTEGER NOT NULL DEFAULT 0, error TEXT, run_after INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL, PRIMARY KEY(item_id, stage));
+        CREATE INDEX IF NOT EXISTS jobs_due ON jobs(status, run_after);`);
       this.migrate(db);
       return db;
     };
@@ -123,7 +129,7 @@ class Store {
   }
 
   // Applies only what changed, atomically: either the whole change lands or none of it.
-  write({ upsert = [], remove = [], spaces, deleted, theme, sections }) {
+  write({ upsert = [], remove = [], spaces, deleted, theme, sections, jobs = [] }) {
     const db = this.db;
     if (remove.length >= 10) this.backup({ force: true }); // a copy of the library as it is right now, before a bulk delete
     db.exec('BEGIN IMMEDIATE');
@@ -138,8 +144,9 @@ class Store {
           up.run(it.id, String(it.type), it.created, it.updated || it.created, it.pinned ? 1 : 0, JSON.stringify(it));
         } catch { this.skipped++; } // one unsaveable item must not stop everything else from being saved
       }
-      const del = db.prepare('DELETE FROM items WHERE id=?');
-      for (const id of remove) del.run(id);
+      const del = db.prepare('DELETE FROM items WHERE id=?'), delJobs = db.prepare('DELETE FROM jobs WHERE item_id=?');
+      for (const id of remove) { del.run(id); delJobs.run(id); }
+      this.applyJobs(Array.isArray(jobs) ? jobs : []);
       if (deleted) {
         const tomb = db.prepare('INSERT INTO deleted(id,ts) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET ts=MAX(ts,excluded.ts)');
         for (const [id, ts] of Object.entries(deleted)) if (Number.isFinite(ts)) tomb.run(id, ts);
@@ -154,6 +161,33 @@ class Store {
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
+
+  // Job changes: { item, stage, op: 'add' | 'done' | 'fail', error }. Unknown or malformed entries are ignored.
+  // A failed job is retried later (30 s, 1 min, 2 min ... up to 6 h); after MAX_TRIES it stays as 'failed' with its error.
+  applyJobs(list) {
+    const now = Date.now(), db = this.db;
+    const add = db.prepare(`INSERT INTO jobs(item_id,stage,status,tries,error,run_after,updated) VALUES(?,?,'queued',0,NULL,0,?)
+      ON CONFLICT(item_id,stage) DO UPDATE SET status='queued', tries=0, error=NULL, run_after=0, updated=excluded.updated`);
+    const done = db.prepare('DELETE FROM jobs WHERE item_id=? AND stage=?');
+    const fail = db.prepare(`UPDATE jobs SET tries=tries+1, error=?, updated=?, status=CASE WHEN tries+1>=? THEN 'failed' ELSE 'queued' END,
+      run_after=?+MIN(21600000, 30000*(1<<MIN(tries,10))) WHERE item_id=? AND stage=?`);
+    for (const j of list) {
+      if (!j || typeof j.item !== 'string' || !/^[\w-]{1,40}$/.test(String(j.stage))) continue;
+      if (j.op === 'add') add.run(j.item, j.stage, now);
+      else if (j.op === 'done') done.run(j.item, j.stage);
+      else if (j.op === 'fail') fail.run(String(j.error || 'failed').slice(0, 300), now, Store.MAX_TRIES, now, j.item, j.stage);
+    }
+  }
+  // Jobs ready to run now, oldest first, plus when the next waiting one is due (ms since epoch, or null).
+  dueJobs(limit = 20) {
+    const now = Date.now();
+    const due = this.db.prepare("SELECT item_id AS item, stage, tries FROM jobs WHERE status='queued' AND run_after<=? ORDER BY updated LIMIT ?").all(now, limit).map((r) => ({ ...r }));
+    const next = this.db.prepare("SELECT MIN(run_after) AS t FROM jobs WHERE status='queued' AND run_after>?").get(now).t ?? null;
+    return { due, next };
+  }
+  // Retry everything that is waiting right away (the network came back).
+  wakeJobs() { this.db.prepare("UPDATE jobs SET run_after=0 WHERE status='queued'").run(); }
+  jobStats() { return this.db.prepare('SELECT stage, status, COUNT(*) AS n FROM jobs GROUP BY stage, status').all().map((r) => ({ ...r })); }
 
   // Snapshot files, newest first (by time written, not by name).
   backups() {
@@ -208,4 +242,5 @@ class Store {
   close() { this.backup(); try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); this.db.close(); } catch {} }
 }
 
+Store.MAX_TRIES = 8;
 module.exports = { Store };

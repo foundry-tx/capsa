@@ -1,3 +1,4 @@
+const ai = require('./ai');
 const { app, BrowserWindow, ipcMain, net, shell, nativeTheme, dialog, globalShortcut, clipboard, safeStorage, protocol, session } = require('electron');
 const crypto = require('crypto');
 const cp = require('child_process');
@@ -176,6 +177,9 @@ ipcMain.handle('db:load', () => { // repair anything damaged on the way in, so o
   return d;
 });
 ipcMain.handle('db:save', (_e, change) => { try { store.write(change); } catch (e) { log('save failed:', e); throw e; } if (store.skipped) log(`save skipped ${store.skipped} item(s) that could not be stored`); return true; });
+ipcMain.handle('jobs:due', () => store.dueJobs());
+ipcMain.handle('jobs:wake', () => { store.wakeJobs(); return true; });
+ipcMain.handle('jobs:stats', () => store.jobStats());
 ipcMain.on('db:saveSync', (e, change) => { try { store.write(change); e.returnValue = true; } catch { e.returnValue = false; } });
 ipcMain.handle('db:reveal', () => { shell.showItemInFolder(dbFile()); return true; });
 ipcMain.handle('open:external', (_e, url) => safeOpenExternal(url));
@@ -413,24 +417,14 @@ ipcMain.handle('backup:import', async () => {
 });
 
 // Optional AI enrichment, only active when the user supplies their own Anthropic key.
-ipcMain.handle('ai:enrich', async (_e, { title, text }) => {
-  const s = readSettings();
-  if (!s.aiKey) return { ok: false, error: 'Add an API key in Settings first.' };
-  try {
-    const key = safeStorage.decryptString(Buffer.from(s.aiKey, 'base64'));
-    const res = await net.fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: 'claude-haiku-5-5', max_tokens: 300,
-        messages: [{ role: 'user', content: `Summarize this saved item in at most two sentences and give 3-6 short lowercase tags. Reply with JSON only: {"summary":"...","tags":["..."]}\n\nTitle: ${title}\n\n${String(text).slice(0, 6000)}` }],
-      }),
-    });
-    const j = await res.json();
-    if (!res.ok) return { ok: false, error: j.error?.message || `HTTP ${res.status}` };
-    const out = JSON.parse((j.content?.[0]?.text || '').match(/\{[\s\S]*\}/)[0]);
-    return { ok: true, summary: String(out.summary || ''), tags: (out.tags || []).map((t) => String(t).toLowerCase()).slice(0, 6) };
-  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+// Summaries and tags: off, local Ollama, or Claude with the user's own key (see ai.js). Ollama is only ever reached on this computer.
+const aiEnv = () => { const s = readSettings(); return { fetch: net.fetch.bind(net), provider: s.aiProvider || 'auto', hasKey: !!s.aiKey, ollamaModel: s.ollamaModel || '',
+  key: () => (s.aiKey ? safeStorage.decryptString(Buffer.from(s.aiKey, 'base64')) : '') }; };
+ipcMain.handle('ai:enrich', async (_e, { title, text } = {}) => ai.enrich(aiEnv(), { title: String(title || '').slice(0, 500), text: String(text || '') }));
+ipcMain.handle('ai:status', () => ai.status(aiEnv()));
+ipcMain.handle('ai:setProvider', (_e, { provider, model } = {}) => {
+  if (!['auto', 'off', 'ollama', 'anthropic'].includes(provider)) return false;
+  const s = readSettings(); s.aiProvider = provider; if (typeof model === 'string') s.ollamaModel = model.slice(0, 100); writeSettings(s); return true;
 });
 
 /* ---------- quick-save hotkey ---------- */

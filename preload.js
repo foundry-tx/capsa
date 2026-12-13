@@ -42,5 +42,10 @@ contextBridge.exposeInMainWorld('mind', {
   exportBackup: inv('backup:export'),
   importBackup: inv('backup:import'),
   aiEnrich: inv('ai:enrich'),
+  aiStatus: inv('ai:status'),
+  aiSetProvider: inv('ai:setProvider'),
+  jobsDue: inv('jobs:due'),
+  jobsWake: inv('jobs:wake'),
+  jobsStats: inv('jobs:stats'),
   onQuickSave: on('quick-save'),
 });

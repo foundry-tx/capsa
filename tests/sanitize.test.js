@@ -69,3 +69,13 @@ test('saveable: what the window may save', () => {
   assert.ok(!saveable({ type: 'note', created: 1 })); assert.ok(!saveable({ id: 'a', type: 'note', created: '1' }));
   assert.ok(!saveable({ id: '__proto__', type: 'note', created: 1 })); assert.ok(!saveable(null));
 });
+
+test('colour palettes survive loading: { hex, pct } entries and plain hex strings are kept, junk is dropped', () => {
+  const it = sanitizeItem({ id: 'p', type: 'image', created: 1, tags: [], palette: [{ hex: '#ff0000', pct: 60 }, '#00ff00', { hex: 'javascript:x' }, { hex: '#123', pct: 'NaN' }, 5, null] });
+  assert.deepEqual(it.palette, [{ hex: '#ff0000', pct: 60 }, '#00ff00']);
+});
+
+test('picture previews (ThumbHash) and the preview marker pass through unchanged', () => {
+  const it = sanitizeItem({ id: 't', type: 'image', created: 1, tags: [], image: 'mind-media://f/abc.jpg', w: 400, h: 300, th: 'YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==', thV: 1 });
+  assert.equal(it.th, 'YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw=='); assert.equal(it.thV, 1); assert.equal(it.w, 400); assert.equal(it.h, 300);
+});

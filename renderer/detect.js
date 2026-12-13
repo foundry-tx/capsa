@@ -130,7 +130,24 @@ async function analyzeImage(src, hint = '') {
   }
   const M = (sw - 1) * (sh - 1);
   const stats = { w, h, transp: transp / N, luma: luma / N, sat: sat / N, white: white / N, black: black / N, flat: flat / M, edge: edge / M, colors: [...bins.values()].filter((c) => c / N >= 0.005).length };
-  return { w, h, kind: classifyImage(stats, hint), stats, palette: extractPalette(d, 5), hash: dHash(img) };
+  return { w, h, kind: classifyImage(stats, hint), stats, palette: extractPalette(d, 5), hash: dHash(img), th: thumbHashOf(img) };
+}
+// A ~25-byte blurred preview (ThumbHash) shown the moment a card appears, before the real picture has loaded.
+function thumbHashOf(img) {
+  try {
+    const w = img.naturalWidth, h = img.naturalHeight, s = 100 / Math.max(w, h), tw = Math.max(1, Math.round(w * s)), th = Math.max(1, Math.round(h * s));
+    const cv = document.createElement('canvas'); cv.width = tw; cv.height = th;
+    const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, tw, th);
+    const bytes = ThumbHash.rgbaToThumbHash(tw, th, g.getImageData(0, 0, tw, th).data);
+    return btoa(String.fromCharCode(...bytes));
+  } catch { return null; }
+}
+const thumbUrls = new Map(); // ThumbHash -> its decoded picture, made once per hash
+function thumbUrl(th) {
+  if (!th || typeof th !== 'string') return null;
+  let u = thumbUrls.get(th);
+  if (u === undefined) { try { u = ThumbHash.thumbHashToDataURL(Uint8Array.from(atob(th), (c) => c.charCodeAt(0))); } catch { u = null; } thumbUrls.set(th, u); }
+  return u;
 }
 
 /* =====================================================================
@@ -306,10 +323,25 @@ async function pickScreenColor() {
 const ocrEnabled = () => { try { return localStorage.getItem('ocr') !== 'off'; } catch { return true; } };
 const localImg = (it) => typeof it.image === 'string' && (it.image.startsWith('mind-media://') || it.image.startsWith('data:'));
 const needsAnalysis = (it) => !it.trashed && localImg(it) && it.analyzed !== 1;
+// Pictures analysed before previews existed only get their size and preview filled in, plus their colour palette if it is
+// missing (an earlier version's clean-up dropped palettes by mistake). Tags and everything else are left alone.
+// thV marks it tried, so a broken file is never retried forever.
+const needsThumb = (it) => !it.trashed && localImg(it) && it.analyzed === 1 && it.thV !== 1;
+async function thumbItem(it) {
+  try {
+    const a = await analyzeImage(it.image, it.title || '');
+    if (a) {
+      if (!(it.w > 0 && it.h > 0)) { it.w = a.w; it.h = a.h; }
+      if (a.th) it.th = a.th;
+      if (!Array.isArray(it.palette) || !it.palette.length) { it.palette = a.palette; if (!it.color && a.palette[0]) it.color = a.palette[0].hex; }
+    }
+  } catch { /* unreadable file: the card keeps a plain placeholder */ }
+  it.thV = 1; dirty.add(it.id);
+}
 const needsOcr = (it) => !it.trashed && it.type === 'image' && (!it.ocrDone || (!it.ocr && it.ocrV !== 2 && typeof smartOcrReady === 'function' && smartOcrReady())) && typeof it.image === 'string' && it.image.startsWith('mind-media://') && !/\.svg$/i.test(it.image);
 
 function applyAnalysis(it, a) {
-  it.analyzed = 1; it.w = a.w; it.h = a.h; it.palette = a.palette; it.hash = a.hash;
+  it.analyzed = 1; it.w = a.w; it.h = a.h; it.palette = a.palette; it.hash = a.hash; it.thV = 1; if (a.th) it.th = a.th;
   if (a.palette[0]) it.color = a.palette[0].hex;
   if (it.type === 'image') {
     it.imageKind = a.kind; addDetectTag(it, a.kind);
@@ -351,6 +383,8 @@ async function detectQueue() {
         setStatus(`Analyzing images… ${db.items.filter(needsAnalysis).length} left`);
         await Promise.all(batch.map(analyzeItem)); persist(); if (++round % 10 === 0 && $('#overlay').hidden) render(); continue;
       }
+      const tb = db.items.filter(needsThumb).slice(0, 24);
+      if (tb.length) { setStatus(`Making picture previews… ${db.items.filter(needsThumb).length} left`); await Promise.all(tb.map(thumbItem)); persist(); continue; }
       if (objectsEnabled() && !objectsBroken) {
         const o = db.items.find(needsObjects);
         if (o) { setStatus(`Finding people and objects… ${db.items.filter(needsObjects).length} left`); await runObjects(o); persist(); if (++round % 5 === 0 && $('#overlay').hidden) render(); continue; }
@@ -373,10 +407,16 @@ function rescanAll() {
 const fmtDuration = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
 const fmtPrice = (p) => { try { return p.currency ? new Intl.NumberFormat(undefined, { style: 'currency', currency: p.currency }).format(p.amount) : String(p.amount); } catch { return `${p.amount} ${p.currency}`; } };
 
+// The cover keeps its exact final size from the first frame (stored width and height, or a fixed 4:3 frame when unknown) and shows
+// the blurred preview until the picture has loaded, then fades the picture in. Nothing around it ever moves.
 function coverEl(it) {
-  const img = el('img', { className: 'cover', src: it.image, loading: 'lazy', onerror() { this.remove(); } });
-  if (!it.video) return img;
-  return el('div', { className: 'thumb' }, img, el('span', { className: 'play' }, '▶'), it.video.duration ? el('span', { className: 'dur' }, fmtDuration(it.video.duration)) : '');
+  const ratio = coverRatio(it); shownRatio.set(it.id, ratio); // very tall pictures are cropped, not shown a screen high
+  const ph = thumbUrl(it.th), bg = ph ? `background-image:url("${ph}")` : it.color && /^#[0-9a-f]{6}$/i.test(it.color) ? `background-color:${it.color}` : '';
+  const img = el('img', { className: 'cover', src: it.image, alt: '', loading: 'lazy', decoding: 'async', onload() { this.classList.add('in'); }, onerror() { this.classList.add('broken'); } });
+  if (img.complete && img.naturalWidth) img.classList.add('in');
+  const box = el('div', { className: 'cover-box', style: `aspect-ratio:${1 / ratio};${bg}` }, img);
+  if (!it.video) return box;
+  return el('div', { className: 'thumb' }, box, el('span', { className: 'play' }, '▶'), it.video.duration ? el('span', { className: 'dur' }, fmtDuration(it.video.duration)) : '');
 }
 function paletteBarEl(it) {
   if (it.palette && it.palette.length > 1) return el('div', { className: 'bar pbar' }, it.palette.map((p) => el('i', { style: `background:${p.hex};flex:${Math.max(p.pct, 3)}` })));

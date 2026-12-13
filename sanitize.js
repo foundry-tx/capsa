@@ -65,7 +65,9 @@ function sanitizeItem(raw, opts = {}) {
   }
   if (!Array.isArray(it.tags)) it.tags = [];
   for (const k of ['people', 'objects', 'qr', 'faces', 'boxes', 'textColors']) if (Array.isArray(it[k]) && !smallJson(it[k], 100000)) delete it[k];
-  if (Array.isArray(it.palette)) it.palette = it.palette.filter((c) => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c)).slice(0, 12);
+  // A palette is a list of { hex, pct } (older files may hold plain "#hex" strings): keep both, drop anything else.
+  const HEX = /^#[0-9a-f]{3,8}$/i;
+  if (Array.isArray(it.palette)) it.palette = it.palette.filter((c) => (typeof c === 'string' && HEX.test(c)) || (c && typeof c === 'object' && typeof c.hex === 'string' && HEX.test(c.hex) && (c.pct === undefined || Number.isFinite(c.pct)))).slice(0, 12);
   if (it.color != null && !(typeof it.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(it.color))) it.color = null;
 
   // links and images: only safe schemes; a remote image (a tracking pixel in a shared file) is dropped unless allowed

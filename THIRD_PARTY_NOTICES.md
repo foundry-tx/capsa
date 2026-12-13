@@ -6,6 +6,7 @@ Their full license texts are in the [`licenses/`](licenses) folder and are shipp
 | Component | Used for | License | Text |
 |---|---|---|---|
 | [Electron](https://www.electronjs.org/) (includes Chromium and Node.js) | The desktop shell | MIT (Chromium and its dependencies carry their own licenses, listed in `LICENSES.chromium.html` inside each packaged build) | [electron-MIT](licenses/electron-MIT.txt) |
+| [ThumbHash](https://github.com/evanw/thumbhash) by Evan Wallace | Blurred picture previews (`renderer/vendor/thumbhash.js`) | MIT | [thumbhash-MIT](licenses/thumbhash-MIT.txt) |
 | [pdf.js](https://github.com/mozilla/pdf.js) | Reading PDFs and the in-app reader, including its viewer components and icons (`renderer/vendor/pdfjs`, `renderer/vendor/pdfjs/web`) | Apache-2.0 | [pdfjs-Apache-2.0](licenses/pdfjs-Apache-2.0.txt) |
 | pdf.js standard fonts | PDF rendering | Foxit and Liberation licenses | [foxit](licenses/pdfjs-font-foxit.txt), [liberation](licenses/pdfjs-font-liberation.txt) |
 | pdf.js WebAssembly parts (OpenJPEG, JBIG2, QCMS, QuickJS) | PDF image decoding and scripting | Their own licenses, shipped next to the files in `renderer/vendor/pdfjs/wasm/` | `LICENSE_*` files in that folder |

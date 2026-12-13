@@ -11,7 +11,7 @@ const STOP = new Set('the a an and or of to in on for with is are was be it this
 let db = { items: [], spaces: [], deleted: {}, theme: null, sections: null };
 let settings = {};
 let graphRaf = 0;
-let moreObs = null;
+let moreObs = null, renderKeepY = 0;
 let state = { view: 'all', query: '', tag: null, type: null, color: null, space: null };
 const PALETTE = ['#e5484d', '#ff5924', '#f5b72f', '#46a758', '#12a594', '#3e63dd', '#8e4ec6', '#1a1a1a', '#e8e8e8'];
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -403,12 +403,14 @@ function cardEl(it) {
   c.append(el('button', { className: 'pin', title: 'Pin to the top', onclick: (e) => { e.stopPropagation(); it.pinned = !it.pinned; persist(); render(); } }, '★'));
   const pb = paletteBarEl(it); if (pb) c.append(pb);
   if (state.select?.has(it.id)) c.classList.add('sel');
-  c.onclick = () => (state.select ? toggleSelect(it, c) : openItem(it));
+  c.dataset.id = it.id;
+  c.onclick = () => (state.select ? toggleSelect(it, c) : openWithMorph(it, c));
   return c;
 }
 
 function render() {
   cancelAnimationFrame(graphRaf); moreObs?.disconnect();
+  renderKeepY = scrollY; // read before the grid is emptied: re-drawing the same view keeps the reading position
   const grid = $('#grid'); grid.replaceChildren(); grid.style.columns = '';
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === state.view));
   const f = $('#filters'); f.replaceChildren();
@@ -465,7 +467,29 @@ async function newSpace() {
 }
 
 /* ---------- detail / focus modal ---------- */
-function closeModal() { if (pendingAsk) { pendingAsk(null); pendingAsk = null; } $('#overlay').hidden = true; $('#overlay').replaceChildren(); render(); }
+function closeModal() {
+  if (pendingAsk) { pendingAsk(null); pendingAsk = null; }
+  const shut = () => { $('#overlay').hidden = true; $('#overlay').replaceChildren(); render(); };
+  const id = morphId; morphId = null;
+  const modal = $('#overlay').firstElementChild;
+  if (!id || !modal || !canMorph()) return shut();
+  modal.style.viewTransitionName = 'capsa-card';
+  document.startViewTransition(() => { shut(); const c = $(`#grid>.card[data-id="${CSS.escape(id)}"]`); if (c) c.style.viewTransitionName = 'capsa-card'; })
+    .finished.finally(() => { const c = $(`#grid>.card[data-id="${CSS.escape(id)}"]`); if (c) c.style.viewTransitionName = ''; });
+}
+// Opening a card grows it into the detail view (and closing shrinks it back) with a spring, using the browser's own
+// View Transitions. Without them, or with reduced motion switched on, cards simply open.
+let morphId = null;
+const canMorph = () => typeof document.startViewTransition === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+function openWithMorph(it, card) {
+  if (!canMorph() || !card || !card.isConnected) return openItem(it);
+  card.style.viewTransitionName = 'capsa-card';
+  document.startViewTransition(() => {
+    card.style.viewTransitionName = '';
+    openItem(it);
+    const m = $('#overlay').firstElementChild; if (m && !$('#overlay').hidden) { m.style.viewTransitionName = 'capsa-card'; morphId = it.id; }
+  }).finished.finally(() => { const m = $('#overlay').firstElementChild; if (m) m.style.viewTransitionName = ''; });
+}
 function openOverlay(modal) {
   const ov = $('#overlay'); ov.hidden = false; ov.replaceChildren(modal);
   ov.onclick = (e) => { if (e.target === ov) closeModal(); };
@@ -544,6 +568,10 @@ function openItem(it) {
 }
 
 /* ---------- settings: sync, AI key, browser, backup ---------- */
+const NOTE_FONTS = [['book', 'Book', 'var(--read)'], ['clean', 'Clean', 'var(--body)'], ['soft', 'Soft', 'var(--head)'], ['hand', 'Handwritten', 'var(--hand)']];
+const noteFont = () => { try { return localStorage.getItem('noteFont') || 'book'; } catch { return 'book'; } };
+function setNoteFont(k) { try { localStorage.setItem('noteFont', k); } catch { /* storage unavailable */ } document.documentElement.dataset.notefont = k; render(); }
+document.documentElement.dataset.notefont = noteFont();
 async function openSettings() {
   settings = await window.mind.getSettings();
   const st = await window.mind.getStats();
@@ -569,6 +597,8 @@ async function openSettings() {
           el('option', { value: 'system', selected: settings.browser.mode === 'system' }, 'My default browser'),
           el('option', { value: 'choose', selected: settings.browser.mode === 'custom' }, settings.browser.mode === 'custom' ? `Another browser: ${settings.browser.exe.split(/[\\/]/).pop()}` : 'Another browser…')),
         el('span', { className: 'meta' }, settings.browser.exe ? `Using ${settings.browser.exe}` : 'Using the system default'))),
+    sec('Note typeface', el('p', { className: 'meta' }, 'The font your notes are written and shown in.'),
+      el('div', { className: 'row' }, ...NOTE_FONTS.map(([k, label, fam]) => el('button', { className: `pill${noteFont() === k ? '' : ' ghost'}`, style: `font-family:${fam}`, onclick() { setNoteFont(k); reopen(); } }, label)))),
     sec('Image detection', el('p', { className: 'meta' }, 'Capsa works out what kind of picture each image is, pulls out its colors, finds similar images, and can read any text inside. All of it happens on this computer; nothing is uploaded.'),
       el('div', { className: 'row' }, el('label', { className: 'row' }, objBox, ' Find people, faces and objects in images (counts only, nobody is identified)'),
         el('label', { className: 'row' }, ocrBox, ' Read text inside images (uses some CPU in the background)'), el('label', { className: 'row' }, smartBox, ' Smart search: find photos by what is in them, and forgive typos (learns your library in the background; needs about 300 MB of memory while it works)'), el('div', { className: 'hint' }, `Learned ${db.items.filter((i) => !i.trashed && vecOk(i)).length.toLocaleString()} of ${db.items.filter((i) => !i.trashed).length.toLocaleString()} items. Everything stays on this computer.`), btn('Re-scan everything', () => { closeModal(); rescanAll(); }))),

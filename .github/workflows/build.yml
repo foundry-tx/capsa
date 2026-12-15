@@ -55,3 +55,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: Capsa-*.*
+          prerelease: ${{ contains(github.ref_name, '-') }} # v0.1.0-alpha is a pre-release, v0.1.0 a normal one
+          body: |
+            ## Download
+
+            | Your computer | File |
+            |---|---|
+            | Windows | `Capsa-windows-x64.zip`: unzip and run `Capsa.exe` |
+            | Mac with an Apple chip (M1 and later) | `Capsa-mac-apple-chip.zip` |
+            | Mac with an Intel chip | `Capsa-mac-intel.zip` |
+            | Linux | `Capsa-linux-x64.tar.gz`: unpack and run `Capsa` |
+
+            The apps are not signed yet, so your computer will warn you the first time.
+            On Windows, choose **More info** and then **Run anyway**. On a Mac, right-click the app and choose **Open**.
+            On Ubuntu 24.04 and later, if it closes at once, see the Linux note in the README.
+
+            Your library stays on your computer. Capsa has no account and sends nothing unless you choose to.
+            This is an early alpha: see Known limitations in the README.
+          generate_release_notes: true

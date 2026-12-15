@@ -16,7 +16,7 @@ function block(src, start, isFunction) {
 }
 
 function load(file, { functions = [], consts = [], globals = {} } = {}) {
-  const src = fs.readFileSync(path.join(__dirname, '..', '..', file), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', file), 'utf8').replace(/\r\n/g, '\n'); // Windows checkouts may use CRLF
   const parts = [];
   for (const name of consts) {
     const m = new RegExp(`^const ${name} =`, 'm').exec(src);

@@ -31,7 +31,7 @@ test('one item that cannot be stored does not stop the others being saved', () =
   s.write({ upsert: [item(1), cyc, item(3)] });
   assert.deepStrictEqual(s.load().items.map((i) => i.id).sort(), ['i1', 'i3']); assert.strictEqual(s.skipped, 1); s.close();
 });
-test('a library file that is only locked or unreadable is never swapped for an older copy', { skip: process.getuid && process.getuid() === 0 }, () => {
+test('a library file that is only locked or unreadable is never swapped for an older copy', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) } /* Windows ignores Unix file permissions */, () => {
   const dir = tmp(); let s = new Store(dir, null, null); s.write({ upsert: [item(1), item(2), item(3)] }); s.backup({ force: true }); s.write({ upsert: [item(4)] }); s.close();
   const f = path.join(dir, 'capsa.db'); fs.chmodSync(f, 0o000);
   try { assert.throws(() => new Store(dir, null, null)); } finally { fs.chmodSync(f, 0o644); }

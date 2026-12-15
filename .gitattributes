@@ -1,0 +1,8 @@
+# Keep Unix line endings everywhere, including Windows checkouts (scripts and tests rely on it).
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.wasm binary
+*.onnx binary

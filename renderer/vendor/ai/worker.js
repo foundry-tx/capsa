@@ -11,9 +11,12 @@ async function tf() {
   if (!lib) {
     lib = await import(base + 'transformers.min.js');
     const { env } = lib;
-    // The library only checks for tokenizer files on a disk path, so we point its "remote host" at the app's own bundled folder.
+    // The model files are read as "local models" from the app's own bundled folder (base). Remote loading stays off: the
+    // library only allows http(s) for remote files, so pointing its "remote host" at mind-ai:// made the tokenizer look missing.
     // base is always this app's local address (never a website), so nothing can leave the computer.
-    env.allowLocalModels = false; env.allowRemoteModels = true; env.remoteHost = base; env.remotePathTemplate = '{model}/'; env.useBrowserCache = false;
+    if (/^https?:/.test(base)) { env.allowLocalModels = false; env.allowRemoteModels = true; env.remoteHost = base; env.remotePathTemplate = '{model}/'; } // a plain web server (tests)
+    else { env.allowLocalModels = true; env.localModelPath = base; env.allowRemoteModels = false; } // the app: mind-ai://
+    env.useBrowserCache = false; env.useFS = false; env.useFSCache = false;
     env.backends.onnx.wasm.wasmPaths = { mjs: base + 'ort/ort-wasm-simd-threaded.mjs', wasm: base + 'ort/ort-wasm-simd-threaded.wasm' };
     env.backends.onnx.wasm.numThreads = 1;
   }

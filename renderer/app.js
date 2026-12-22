@@ -539,7 +539,7 @@ function openWithMorph(it, card) {
   }).finished.finally(() => { const m = $('#overlay').firstElementChild; if (m) m.style.viewTransitionName = ''; });
 }
 function openOverlay(modal) {
-  const ov = $('#overlay'); ov.hidden = false; ov.replaceChildren(modal);
+  const ov = $('#overlay'); ov.hidden = false; ov.replaceChildren(modal, el('button', { className: 'ov-close', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close', onclick: () => closeModal() }, '\u00d7'));
   ov.onclick = (e) => { if (e.target === ov) closeModal(); };
 }
 function openItem(it) {
@@ -567,7 +567,7 @@ function openItem(it) {
     if (it.type === 'link') row.append(el('button', { className: 'pill ghost', onclick: () => changePicture(it) }, it.image ? 'Change picture' : 'Add picture'));
     if (it.color) row.append(el('button', { className: 'pill ghost', onclick: () => { state.color = it.color; state.view = 'moodboard'; closeModal(); syncSwatches(); } }, 'Moodboard'));
     if (settings.hasKey) row.append(el('button', { className: 'pill ghost', onclick: async () => { toast('Enhancing…'); await enhance(it); openItem(it); } }, '✨ Enhance'));
-    row.append(el('button', { className: 'pill ghost', onclick: () => { trashItem(it); closeModal(); } }, 'Delete'));
+    row.append(el('button', { className: 'pill ghost danger', title: 'Move to Trash (you can restore it)', onclick: () => { trashItem(it); closeModal(); } }, 'Delete'));
     side.append(row);
   } else {
     const title = el('input', { className: 't', placeholder: 'Title', value: it.title || '' });
@@ -591,7 +591,7 @@ function openItem(it) {
     area.classList.toggle('mono', itemCode(it).isCode);
     const row = el('div', { className: 'row' }, el('button', { className: 'pill', onclick: closeModal }, 'Done'));
     if (settings.hasKey) row.append(el('button', { className: 'pill ghost', onclick: async () => { toast('Enhancing…'); await enhance(it); paintTags(); } }, '✨ Suggest tags'));
-    row.append(el('button', { className: 'pill ghost', onclick: () => { trashItem(it); closeModal(); } }, 'Delete'));
+    row.append(el('button', { className: 'pill ghost danger', title: 'Move to Trash (you can restore it)', onclick: () => { trashItem(it); closeModal(); } }, 'Delete'));
     const pv = el('div', { className: 'md' }); pv.hidden = true;
     pv.onclick = (e) => {
       const cb = e.target.closest('input[data-line]');
@@ -620,7 +620,7 @@ function setNoteFont(k) { try { localStorage.setItem('noteFont', k); } catch { /
 document.documentElement.dataset.notefont = noteFont();
 async function openSettings() {
   const aiSt = await window.mind.aiStatus().catch(() => null);
-  const AI_OPTS = [['auto', 'Automatic: local if available, otherwise my key, otherwise off'], ['ollama', 'Local model (Ollama)'], ['anthropic', 'Claude (my API key)'], ['off', 'Off']];
+  const AI_OPTS = [['auto', 'Automatic (local first)'], ['ollama', 'Local model (Ollama)'], ['anthropic', 'Claude (my API key)'], ['off', 'Off']];
   const aiRow = el('div', { className: 'row' },
     el('select', { className: 'field', style: 'width:auto', onchange: async function () { await window.mind.aiSetProvider({ provider: this.value }); toast('Saved'); } },
       AI_OPTS.map(([k, label]) => el('option', { value: k, selected: (aiSt?.provider || 'auto') === k }, label))),
@@ -711,6 +711,8 @@ addEventListener('keydown', (e) => {
 let blankNote = null;
 function newNote() { const it = saveNote('', ''); openItem(it); blankNote = it; }
 $('#newNote').onclick = newNote;
+$('#emptyNote').onclick = newNote;
+$('#emptyPics').onclick = () => { const inp = el('input', { type: 'file', accept: 'image/*', multiple: true }); inp.onchange = async () => { for (const f of inp.files) await saveImage(f); }; inp.click(); };
 $('#settingsBtn').onclick = openSettings;
 $('#selectBtn').onclick = () => setSelectMode(!state.select);
 $('#trashBtn').onclick = () => { state = { ...state, view: state.view === 'trash' ? 'all' : 'trash', tag: null, space: null, type: null, select: null }; render(); };

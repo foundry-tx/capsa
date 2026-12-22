@@ -10,6 +10,8 @@
   --accent:oklch(48.7% 0.184 23.8); --accent-soft:oklch(94.2% 0.023 11.0); --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
   --r:20px; --head:"Nunito Sans","Avenir Next",Avenir,sans-serif; --body:"Inter",system-ui,sans-serif;
 }
+:root{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
 :root[data-theme=dark]{
   --bg:oklch(18.2% 0.004 264.5); --card:oklch(22.2% 0.006 271.1); --text:oklch(96.4% 0 0); --muted:oklch(65.3% 0.011 267.3); --line:oklch(29.7% 0.008 264.4);
   --accent:oklch(61.3% 0.183 19.8); --accent-soft:oklch(25.8% 0.055 14.7); --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 24px rgba(0,0,0,.35);
@@ -488,3 +490,16 @@ details.ocr pre{white-space:pre-wrap;font:400 12.5px/1.55 ui-monospace,Consolas,
 .linkpop .lp{padding:6px 10px;border-radius:7px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .linkpop .lp.on{background:var(--accent-soft);color:var(--accent)}
 .linkpop .lp.new{color:var(--muted);font-style:italic}
+
+/* ---- interface polish ---- */
+.ov-close{position:fixed;top:18px;right:22px;z-index:60;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--text);font:400 26px/1 var(--body);cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
+.ov-close:hover{background:var(--accent-soft)}
+.pill.danger{margin-left:auto;border-color:transparent;color:var(--accent)!important}
+.pill.danger:hover{background:var(--accent-soft)}
+#dock[hidden]{display:none!important}
+#dock.none{display:flex;align-items:center;gap:12px;padding:2px 12px}
+#dock.none .dock-row{min-height:0;padding:0}
+#empty{padding:6vh 20px 4vh}
+#empty h1{font-size:clamp(44px,6.5vw,88px)}
+#empty p{font-size:23px}
+.empty-actions{display:flex;gap:10px;justify-content:center;margin-top:26px}

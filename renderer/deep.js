@@ -103,7 +103,8 @@ const pinnedList = () => live().filter((i) => i.pinned).sort((a, b) => (a.pinOrd
 let dockOpen = localStorage.getItem('dock') !== 'closed';
 function dockEl() {
   const items = pinnedList();
-  const box = el('div', { id: 'dock', className: dockOpen ? '' : 'closed' });
+  const box = el('div', { id: 'dock', className: `${dockOpen ? '' : 'closed'}${items.length ? '' : ' none'}`.trim() });
+  box.hidden = !live().length; // nothing saved yet, so nothing to pin
   const head = el('button', { className: 'dock-head', title: dockOpen ? 'Hide pinned' : 'Show pinned', onclick: () => { dockOpen = !dockOpen; localStorage.setItem('dock', dockOpen ? 'open' : 'closed'); render(); } },
     `★ Pinned${items.length ? ` · ${items.length}` : ''}`, el('i', {}, dockOpen ? ' ▾' : ' ▸'));
   box.append(head);

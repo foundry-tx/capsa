@@ -436,6 +436,7 @@ function openPalette() {
 /* ---------- rendering ---------- */
 // Card previews show checklists as boxes instead of raw "- [ ]" markup.
 const previewText = (t) => String(t).replace(/^(\s*)[-*] \[ \]/gm, '$1\u2610').replace(/^(\s*)[-*] \[[xX]\]/gm, '$1\u2611');
+const clip = (s, n) => { s = String(s); return s.length > n ? `${s.slice(0, n)}…` : s; }; // a card only shows a preview: a huge note must never become a huge card
 function cardEl(it) {
   if (isSealed(it)) return sealedCardEl(it);
   const c = el('div', { className: `card ${it.type}${it.pinned ? ' pinned' : ''}${it.kind === 'highlight' ? ' highlight' : ''}${it.kind === 'palette' ? ' palette' : ''}` });
@@ -443,10 +444,10 @@ function cardEl(it) {
   if (it.image) c.append(coverEl(it));
   const pad = el('div', { className: 'pad' });
   if (sectionOf(it) !== 'inbox') pad.append(secChipEl(it));
-  if (it.type !== 'image' && it.type !== 'quote' && it.title) pad.append(el('h3', {}, it.title));
+  if (it.type !== 'image' && it.type !== 'quote' && it.title) pad.append(el('h3', {}, clip(it.title, 300)));
   const body = it.type === 'note' || it.type === 'quote' ? it.text : it.summary || it.text;
   const strip = it.kind === 'palette' && swatchStripEl(it);
-  if (strip) pad.append(strip); else if (body) pad.append(codeBlockEl(it) || el('p', {}, previewText(body)));
+  if (strip) pad.append(strip); else if (body) pad.append(codeBlockEl(it) || el('p', {}, previewText(clip(body, 1200))));
   const facts = entityFacts(it); if (facts) pad.append(el('div', { className: 'facts-line' }, facts));
   const src = [it.site || (it.url && new URL(it.url).hostname), it.kind === 'palette' ? '' : it.kind, it.fetching ? 'fetching details…' : ''].filter(Boolean).join(' · ');
   if (src) pad.append(el('div', { className: 'src' }, src));

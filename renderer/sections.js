@@ -189,7 +189,7 @@ const resortAll = () => sortItems(db.items.filter((i) => i.sectionAuto !== false
 function codeBlockEl(it) {
   if ((it.type !== 'note' && it.type !== 'quote') || sectionOf(it) !== 'code' || isSealed(it)) return null;
   const c = itemCode(it); if (!c.isCode) return null;
-  const lines = c.body.split('\n'), shown = lines.slice(0, 14).join('\n') + (lines.length > 14 ? '\n…' : '');
+  const lines = c.body.slice(0, 6000).split('\n'), shown = lines.slice(0, 14).join('\n') + (lines.length > 14 ? '\n…' : '');
   return el('div', { className: 'codewrap' },
     el('div', { className: 'codebar' }, el('span', {}, c.lang || 'code'),
       el('button', { className: 'copy', onclick: (e) => { e.stopPropagation(); navigator.clipboard.writeText(c.body).then(() => toast('Code copied'), () => toast('Could not copy')); } }, 'Copy')),

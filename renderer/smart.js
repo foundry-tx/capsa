@@ -76,6 +76,7 @@ async function smartQueue() {
       const it = todo.shift(); smartDone++;
       if (it.trashed || !needsLearning(it)) continue;
       setStatus(`Learning your library… ${todo.length + 1} left`);
+      const began = performance.now();
       try {
         if (needsClip(it)) { const v = await aiCall('worker.js', 'picImage', await blobOf(it.image)); const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); o.s = SmartCore.toB64(v); delete o.c; }
         if (needsMini(it)) { const t = textOf(it); const [v] = await aiCall('worker.js', 'sentence', [t]); const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); o.t = SmartCore.toB64(v); o.h = SmartCore.hash(t); }
@@ -85,6 +86,7 @@ async function smartQueue() {
         if (++fails >= 3) { aiBroken['worker.js'] = true; toast('Smart search could not start, so Capsa will keep using plain search'); break; } // never mark items on a broken setup
         continue;
       }
+      await _sleep(Math.min(500, (performance.now() - began) * (document.hasFocus() ? 1.5 : 0.1))); // while you use Capsa it works about 40% of the time, so scrolling and typing stay smooth; when you are away it hurries up and finishes sooner
       if (++sinceSave >= 8) { persist(); sinceSave = 0; await _sleep(30); }
     }
   } finally { smartRunning = false; if (sinceSave) persist(); setStatus(''); }

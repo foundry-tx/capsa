@@ -4,6 +4,10 @@
 
 <p align="center">A private, local-first library for everything you save.</p>
 
+<p align="center"><img src="docs/capsa-demo.gif" width="760" alt="Capsa searching a library: a misspelled word, words that are not in the title, and a whole phrase each find the right pictures"></p>
+
+<p align="center"><sub>A misspelling, words that are not in the title, and a phrase all find the right pictures. Recorded in the real app. The sample pictures are public-domain artworks from Wikimedia Commons.</sub></p>
+
 Save links, notes, pictures, quotes and PDFs. Capsa sorts them, reads them and makes them easy to find again.
 Everything lives in a database on your own computer. There is no account and no cloud.
 

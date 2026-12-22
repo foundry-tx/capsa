@@ -123,7 +123,7 @@ function changePicture(it) {
     const rd = new FileReader();
     rd.onload = async () => {
       const url = await window.mind.storeImage(rd.result); // a file on disk, never inside the database
-      if (!url) return toast('That picture could not be read');
+      if (!url) return toast('That picture could not be saved. It may be over 150 megapixels, or a format Capsa cannot open.');
       it.image = url; it.noShot = true; delete it.shot;
       for (const k of ['analyzed', 'thV', 'th', 'w', 'h', 'palette', 'objects', 'ocr']) delete it[k];
       shownRatio.delete(it.id); heightMemo.delete(it.id);

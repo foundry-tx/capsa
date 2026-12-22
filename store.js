@@ -54,6 +54,17 @@ class Store {
   }
 
   open() {
+    // A zero-byte or missing library file next to real backups is not a new library. A full disk, a sync tool or antivirus leaves exactly
+    // that behind, and SQLite would quietly open it as an empty database. Backups are only ever taken of a library that has items.
+    let size = -1; try { size = fs.statSync(this.file).size; } catch { /* missing */ }
+    if (size <= 0) {
+      const newest = this.backups()[0];
+      if (newest) {
+        for (const ext of ['-wal', '-shm']) try { fs.rmSync(this.file + ext, { force: true }); } catch { /* nothing left over */ } // a leftover journal must never be replayed onto the restored copy
+        fs.copyFileSync(path.join(this.backupDir, newest), this.file);
+        this.recovered = { from: newest, damagedCopy: null, reason: size === 0 ? 'empty' : 'missing' };
+      }
+    }
     const tryOpen = () => {
       const db = new DatabaseSync(this.file);
       try {
@@ -90,7 +101,7 @@ class Store {
       for (const ext of ['-wal', '-shm']) try { fs.rmSync(this.file + ext, { force: true }); } catch {}
       const newest = this.backups()[0];
       if (newest) fs.copyFileSync(path.join(this.backupDir, newest), this.file);
-      this.recovered = { from: newest || null, damagedCopy: `${this.file}.damaged-${stamp}` }; // the app tells the user what happened
+      this.recovered = { from: newest || null, damagedCopy: `${this.file}.damaged-${stamp}`, reason: 'damaged' }; // the app tells the user what happened
       return tryOpen();
     }
   }

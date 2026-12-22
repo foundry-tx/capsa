@@ -82,6 +82,10 @@ async function smartQueue() {
         if (needsMini(it)) { const t = textOf(it); const [v] = await aiCall('worker.js', 'sentence', [t]); const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); o.t = SmartCore.toB64(v); o.h = SmartCore.hash(t); }
         for (const f of failed) markFailed(f); failed = []; fails = 0; // the models work, so those earlier failures are really bad files: stop retrying them
       } catch {
+        // Is it this picture, or the setup? A tiny test sentence tells them apart: if the models answer, only this item is bad,
+        // so it is set aside and smart search carries on. (A corrupt photo, an empty file or an image bomb must never turn it off.)
+        let healthy = false; try { await aiCall('worker.js', 'sentence', ['ok']); healthy = true; } catch { /* the models really are down */ }
+        if (healthy) { markFailed(it); failed = []; fails = 0; continue; }
         failed.push(it);
         if (++fails >= 3) { aiBroken['worker.js'] = true; toast('Smart search could not start, so Capsa will keep using plain search'); break; } // never mark items on a broken setup
         continue;

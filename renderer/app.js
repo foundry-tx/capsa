@@ -152,6 +152,7 @@ async function enhance(it, quiet) {
 const JOB_STAGES = {}; // stage name -> async (item) => void; throws to retry later
 function enqueue(id, stage) { jobChanges.push({ item: id, stage, op: 'add' }); }
 let jobsRunning = false, jobTimer = 0;
+const FETCH_TRIES = 8; // the same number as Store.MAX_TRIES: after this many attempts the job stays failed
 async function runJobs() {
   if (jobsRunning) return; jobsRunning = true; clearTimeout(jobTimer);
   let next = null;
@@ -163,7 +164,10 @@ async function runJobs() {
         const it = db.items.find((i) => i.id === j.item), fn = JOB_STAGES[j.stage];
         if (!it || it.trashed || !fn) { jobChanges.push({ item: j.item, stage: j.stage, op: 'done' }); continue; } // nothing left to do
         try { await fn(it); jobChanges.push({ item: j.item, stage: j.stage, op: 'done' }); }
-        catch (e) { jobChanges.push({ item: j.item, stage: j.stage, op: 'fail', error: String(e && e.message || e) }); }
+        catch (e) {
+          jobChanges.push({ item: j.item, stage: j.stage, op: 'fail', error: String(e && e.message || e) });
+          if (j.stage === 'fetch') { it.fetchFailed = true; if ((j.tries || 0) + 1 >= FETCH_TRIES) delete it.fetching; dirty.add(it.id); }
+        }
         await persistNow();
       }
       if ($('#overlay').hidden) render();
@@ -203,11 +207,12 @@ JOB_STAGES.fetch = async (item) => {
   } else { item.tags = [...new Set([...(item.tags || []), 'link', new URL(url).hostname.replace(/^www\./, '').split('.')[0]])]; await tagVideoByUrl(item); }
   if (keepTitle) item.title = keepTitle;
   if (!item.image && !item.video && !item.pdf && !item.noShot && (m.ok ? m.fileKind !== 'image' && !m.fileKind : /^HTTP (4|5)\d\d/.test(m.error || ''))) enqueue(item.id, 'shot'); // no picture (or the page refused a plain fetch): take one of the page in a real browser
-  delete item.fetching; autoSection(item); dirty.add(item.id);
+  delete item.fetching; delete item.fetchFailed; autoSection(item); dirty.add(item.id);
   enhance(item, true); detectQueue(); pdfQueue();
 };
 async function saveImageData(data, name) {
-  const url = (await window.mind.storeImage(data)) || data; // saved as a file on disk, never inside the database
+  const url = await window.mind.storeImage(data); // saved as a file on disk, never inside the database
+  if (!url) return toast('That picture could not be saved. It may be over 150 megapixels, or a format Capsa cannot open.');
   const color = await dominantColor(url);
   db.items.unshift(withSection({ id: uid(), type: 'image', title: name || 'Image', image: url, color, tags: ['image'], created: Date.now(), pinned: false, text: '' }));
   persist(); render(); toast('Image saved'); detectQueue();
@@ -450,7 +455,7 @@ function cardEl(it) {
   const strip = it.kind === 'palette' && swatchStripEl(it);
   if (strip) pad.append(strip); else if (body) pad.append(codeBlockEl(it) || el('p', {}, previewText(clip(body, 1200))));
   const facts = entityFacts(it); if (facts) pad.append(el('div', { className: 'facts-line' }, facts));
-  const src = [it.site || (it.url && new URL(it.url).hostname), it.kind === 'palette' ? '' : it.kind, it.fetching ? 'fetching details…' : ''].filter(Boolean).join(' · ');
+  const src = [it.site || (it.url && new URL(it.url).hostname), it.kind === 'palette' ? '' : it.kind, it.fetching ? (it.fetchFailed ? 'could not load yet, will retry' : 'fetching details…') : it.fetchFailed ? 'could not load this page' : ''].filter(Boolean).join(' · ');
   if (src) pad.append(el('div', { className: 'src' }, src));
   const dc = detectChipsEl(it); if (dc) pad.append(dc);
   if (it.tags?.length) pad.append(el('div', { className: 'tags' }, it.tags.slice(0, 4).map((t) => el('span', {}, t))));
@@ -496,7 +501,10 @@ function render() {
     f.append(el('span', { className: 'meta', style: 'align-self:center' }, state.color ? 'Closest to your color first' : 'Sorted by color. Pick a color to build a board:'));
     PALETTE.forEach((c) => f.append(el('i', { className: `dot${state.color === c ? ' on' : ''}`, style: `background:${c}`, onclick: () => { state.color = state.color === c ? null : c; syncSwatches(); render(); } })));
   }
-  paginate(visible(), grid); // cards load a page at a time, so a library of any size stays fast
+  const shown = visible();
+  const emptyNote = !shown.length && (state.view === 'top' ? 'Nothing pinned yet. Press ★ on a card to keep it here.' : state.view === 'trash' ? 'The Trash is empty.' : state.view === 'all' && live().length ? 'Nothing matches that. Try fewer words, or check the spelling.' : '');
+  if (emptyNote) grid.append(el('p', { className: 'view-empty' }, emptyNote));
+  paginate(shown, grid); // cards load a page at a time, so a library of any size stays fast
 }
 function highlight(root, q) {
   const words = dateRange(q).rest.split(/\s+/).filter((w) => w.length > 1).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -526,7 +534,7 @@ function closeModal() {
   if (!id || !modal || !canMorph()) return shut();
   modal.style.viewTransitionName = 'capsa-card';
   document.startViewTransition(() => { shut(); const c = $(`#grid>.card[data-id="${CSS.escape(id)}"]`); if (c) c.style.viewTransitionName = 'capsa-card'; })
-    .finished.finally(() => { const c = $(`#grid>.card[data-id="${CSS.escape(id)}"]`); if (c) c.style.viewTransitionName = ''; });
+    .finished.catch(() => {}).finally(() => { const c = $(`#grid>.card[data-id="${CSS.escape(id)}"]`); if (c) c.style.viewTransitionName = ''; });
 }
 // Opening a card grows it into the detail view (and closing shrinks it back) with a spring, using the browser's own
 // View Transitions. Without them, or with reduced motion switched on, cards simply open.
@@ -539,7 +547,7 @@ function openWithMorph(it, card) {
     card.style.viewTransitionName = '';
     openItem(it);
     const m = $('#overlay').firstElementChild; if (m && !$('#overlay').hidden) { m.style.viewTransitionName = 'capsa-card'; morphId = it.id; }
-  }).finished.finally(() => { const m = $('#overlay').firstElementChild; if (m) m.style.viewTransitionName = ''; });
+  }).finished.catch(() => {}).finally(() => { const m = $('#overlay').firstElementChild; if (m) m.style.viewTransitionName = ''; }); // a second transition starting skips the first: that is fine, not an error
 }
 function openOverlay(modal) {
   const ov = $('#overlay'); ov.hidden = false; ov.replaceChildren(modal, el('button', { className: 'ov-close', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close', onclick: () => closeModal() }, '\u00d7'));

@@ -3,6 +3,8 @@
 // Privacy: this only finds WHETHER and WHERE people appear. It never identifies anyone and keeps no face data,
 // only counts and outline boxes. Nothing is uploaded. Loaded after detect.js; shares app globals.
 
+// Matching faces to names you gave is off until you switch it on in Settings (it needs one more model, and keeps a list of numbers per face).
+const faceMatchOn = () => { try { return localStorage.getItem('faces') === 'on'; } catch { return false; } };
 const objectsEnabled = () => { try { return localStorage.getItem('objects') !== 'off'; } catch { return true; } };
 
 /* =====================================================================
@@ -14,7 +16,7 @@ function humanConfig(backend) {
   return {
     backend, modelBasePath: 'mind-model://m/', cacheModels: false, debug: false, async: true, warmup: 'none', softwareKernels: true, filter: { enabled: false },
     face: { enabled: true, detector: { modelPath: 'blazeface.json', maxDetected: 12, minConfidence: 0.5, rotation: false },
-      mesh: { enabled: false }, iris: { enabled: false }, description: { enabled: false }, emotion: { enabled: false }, antispoof: { enabled: false }, liveness: { enabled: false } },
+      mesh: { enabled: false }, iris: { enabled: false }, description: { enabled: faceMatchOn(), modelPath: 'faceres.json' }, emotion: { enabled: false }, antispoof: { enabled: false }, liveness: { enabled: false } },
     body: { enabled: false }, hand: { enabled: false }, gesture: { enabled: false }, segmentation: { enabled: false },
     object: { enabled: true, modelPath: 'centernet.json', minConfidence: 0.45, maxDetected: 20, iouThreshold: 0.4 },
   };
@@ -39,7 +41,7 @@ async function detectObjects(src) {
   const r = await human.detect(c);
   return {
     objects: (r.object || []).map((o) => ({ label: String(o.label || o.class || '').toLowerCase(), score: o.score, box: o.boxRaw })),
-    faces: (r.face || []).map((f) => ({ score: f.boxScore || f.score || 0, box: f.boxRaw })),
+    faces: (r.face || []).map((f) => ({ score: f.boxScore || f.score || 0, box: f.boxRaw, emb: faceMatchOn() && Array.isArray(f.embedding) ? f.embedding : null })),
   };
 }
 
@@ -136,8 +138,63 @@ async function settleAll() {
   try { let n = 0; for (const it of db.items.filter((i) => needsSettle(i) || needsKind(i))) { if ((needsKind(it) ? await checkKind(it).catch(() => false) : await settleObjects(it)) && ++n % 20 === 0) { persist(); await _sleep(50); } } if (n) { persist(); if ($('#overlay').hidden) render(); } }
   finally { settling = false; }
 }
+/* ---------- names you gave, matched to faces ----------
+   Capsa never decides who a person is. When you name a picture that shows one face, that face becomes an example of that name.
+   Other pictures whose face looks the same get the name as a suggestion that you confirm or reject. Each face is kept as a list of
+   1,024 numbers (no picture of the face) in the library, so it goes into backups and sync too; Settings can delete them all. */
+const FACE_DIM = 1024;
+const FACE_SAME = 0.62, FACE_GAP = 0.06; // how alike two faces must be (1 = identical), and how far ahead of the next name. Measured: one face under flips, crops, darkening scored 0.83 to 0.98 (0.41 when shrunk to a blur); different faces 0.22 to 0.48.
+const faceQuant = (emb) => { let n = 0; for (const v of emb) n += v * v; n = Math.sqrt(n) || 1; return Int8Array.from(emb, (v) => Math.round(v / n * 127)); };
+const faceVecsOf = (d) => d.faces.filter((f) => f.emb && f.emb.length === FACE_DIM && f.score >= 0.5).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3]).slice(0, 12).map((f) => ({ b: f.box.map(r3), e: SmartCore.toB64(faceQuant(f.emb)) }));
+const faceDecoded = new WeakMap();
+const faceOf = (v) => { let a = faceDecoded.get(v); if (a === undefined) { a = v && SmartCore.goodVec(v.e, FACE_DIM) ? SmartCore.fromB64(v.e) : null; faceDecoded.set(v, a); } return a; };
+function knownFaces(items) { // name -> examples: only pictures you named that show exactly one face (with several faces, nobody knows which one is them)
+  const m = new Map();
+  for (const it of items) {
+    if (it.trashed || !it.person || !Array.isArray(it.faceVecs) || it.faceVecs.length !== 1) continue;
+    const a = faceOf(it.faceVecs[0]); if (!a) continue;
+    if (!m.has(it.person)) m.set(it.person, []); m.get(it.person).push(a);
+  }
+  return m;
+}
+function bestFaceName(it, known) { // { name, s } when one name clearly fits one of this picture's faces, else null
+  const best = new Map();
+  for (const v of it.faceVecs || []) {
+    const a = faceOf(v); if (!a) continue;
+    for (const [name, list] of known) {
+      if ((it.noName || []).includes(name)) continue; // you said "no" to this name for this picture
+      let s = -1; for (const k of list) s = Math.max(s, SmartCore.cosine(a, k));
+      if (s > (best.has(name) ? best.get(name) : -1)) best.set(name, s);
+    }
+  }
+  const ranked = [...best.entries()].sort((x, y) => y[1] - x[1]); if (!ranked.length) return null;
+  const [name, s] = ranked[0];
+  if (s < FACE_SAME || (ranked[1] && s - ranked[1][1] < FACE_GAP)) return null;
+  return { name, s: Math.round(s * 100) / 100 };
+}
+const needsFaces = (it) => faceMatchOn() && objectsEnabled() && !it.trashed && it.type === 'image' && it.objDone === 1 && !it.faceDone && (it.faces > 0 || !!it.person || !!(it.raw && it.raw.f && it.raw.f.length)) && localImg(it) && !/\.svg$/i.test(it.image);
+async function runFaces(it) { try { it.faceVecs = faceVecsOf(await detectObjects(it.image)); } catch { it.faceVecs = []; } it.faceDone = 1; dirty.add(it.id); }
+let suggesting = false;
+async function suggestFaces() {
+  if (!faceMatchOn() || suggesting) return; suggesting = true;
+  try {
+    const known = knownFaces(db.items); let changed = 0, k = 0;
+    for (const it of db.items) {
+      if (it.type !== 'image' || it.trashed || it.person) { if (it.suggest) { delete it.suggest; dirty.add(it.id); changed++; } continue; }
+      const r = it.faceVecs && it.faceVecs.length ? bestFaceName(it, known) : null, was = it.suggest && it.suggest.name; // a face that looks like one you named is evidence enough, even where the object finder was unsure there was a person
+      if ((r && r.name) !== was) { if (r) it.suggest = r; else delete it.suggest; dirty.add(it.id); changed++; }
+      if (++k % 200 === 0) await _sleep(0);
+    }
+    if (changed) { persist(); if ($('#overlay').hidden) render(); }
+  } finally { suggesting = false; }
+}
+function forgetFaces() { // delete every face list and suggestion, and switch matching off. The names you typed stay.
+  try { localStorage.setItem('faces', 'off'); } catch { /* storage unavailable */ } humanP = null;
+  let n = 0; for (const it of db.items) { let had = false; for (const k of ['faceVecs', 'suggest', 'noName', 'faceDone']) if (k in it) { delete it[k]; had = true; } if (had) { n++; dirty.add(it.id); } }
+  persist(); render(); return n;
+}
 async function runObjects(it) {
-  try { const d = await detectObjects(it.image); it.raw = packRaw(d); delete it.objChecked; if (!(await settleObjects(it, d))) { applyObjects(it, d, null); delete it.objChecked; autoSection(it); } } // not seen by SigLIP yet: only very sure findings for now, checked properly once it has
+  try { const d = await detectObjects(it.image); it.raw = packRaw(d); if (faceMatchOn()) { it.faceVecs = faceVecsOf(d); it.faceDone = 1; } delete it.objChecked; if (!(await settleObjects(it, d))) { applyObjects(it, d, null); delete it.objChecked; autoSection(it); } } // not seen by SigLIP yet: only very sure findings for now, checked properly once it has
   catch (e) {
     if (!humanP) { objectsBroken = true; toast('Finding people and objects is not available on this computer'); } // engine could not start
     else it.objDone = 1;                                                                                   // just this picture failed

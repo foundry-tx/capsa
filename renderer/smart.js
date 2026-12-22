@@ -97,7 +97,7 @@ async function smartQueue() {
 }
 function markFailed(it) { const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); if (needsClip(it)) { o.s = ''; delete o.c; } if (needsMini(it)) { o.t = ''; o.h = SmartCore.hash(textOf(it)); } }
 const _detectQueueBase = detectQueue;
-detectQueue = async function () { try { await _detectQueueBase(); } finally { settleAll(); setTimeout(smartQueue, 500); } };
+detectQueue = async function () { try { await _detectQueueBase(); } finally { settleAll(); suggestFaces(); setTimeout(smartQueue, 500); } };
 setTimeout(smartQueue, 4000);
 setInterval(() => { if (smartEnabled() && !smartRunning) smartQueue(); }, 120000); // pick up newly saved things
 

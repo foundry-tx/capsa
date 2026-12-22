@@ -152,8 +152,12 @@ All of this runs on your computer. Nothing is uploaded for it.
 - **Text in pictures.** PaddleOCR reads photos, screenshots, signs and receipts, with Tesseract as a second opinion.
   Code screenshots are filed under Code.
 - **Meaning of notes.** The MiniLM model finds notes by what they mean, not only by their words.
-- **People and objects.** Whether and where people appear (counts and outlines only, nobody is identified, no face data is kept),
-  plus about 70 everyday things such as books, laptops, food, animals and vehicles.
+- **People and objects.** Whether and where people appear (counts and outlines only), plus about 70 everyday things such as books,
+  laptops, food, animals and vehicles. Capsa never works out who someone is.
+- **Names you gave, matched to faces (off by default).** Name a person on a picture once. If you switch on "Suggest names for faces you have
+  already named" in Settings, Capsa can suggest that name on other pictures with the same face. It is only ever a question on the card,
+  and you answer Yes or No. Each face is kept as a list of 1,024 numbers (not a picture of the face) in your library, so it is also in
+  backups and sync. "Forget all face data" in Settings deletes every list, but older backups keep their copy until they rotate out.
 - **Picture type:** screenshot, photo, illustration, logo or document. Also near-duplicates, QR codes (never opened automatically),
   ISBN numbers and video player screenshots.
 - **Instant previews.** Each picture gets a tiny blurred preview, so the grid never jumps while pictures load.

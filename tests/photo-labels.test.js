@@ -161,3 +161,67 @@ test('the second look only applies to illustrations and waits until SigLIP has t
   const waiting = { id: 'w', type: 'image', imageKind: 'illustration', tags: ['illustration'] };
   assert.strictEqual(await none.checkKind(waiting), false); assert.ok(none.needsKind(waiting), 'still waiting, asked again later');
 });
+
+/* ---------- names you gave, matched to faces ---------- */
+const fm = load('renderer/people.js', {
+  consts: ['r3', 'FACE_DIM', 'FACE_SAME', 'faceQuant', 'faceVecsOf', 'faceDecoded', 'faceOf'],
+  functions: ['knownFaces', 'bestFaceName'],
+  globals: { SmartCore },
+});
+const unit = (seed) => { let s = seed; const rnd = () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296; return Float32Array.from({ length: 1024 }, () => rnd() - 0.5); };
+const near = (v, amount, seed) => { const n = unit(seed); return Float32Array.from(v, (x, i) => x + n[i] * amount); }; // the same face, a little different (another photo)
+const faceItem = (id, emb, extra = {}) => ({ id, type: 'image', tags: [], faces: 1, faceVecs: fm.faceVecsOf({ faces: [{ score: 0.9, box: [0.1, 0.1, 0.4, 0.4], emb: Array.from(emb) }] }), ...extra });
+const A = unit(1), B = unit(2);
+
+test('a picture of the same face as one you named gets that name as a suggestion', () => {
+  const named = faceItem('1', A, { person: 'Ada' });
+  const other = faceItem('2', near(A, 0.5, 9));
+  const r = fm.bestFaceName(other, fm.knownFaces([named, other]));
+  assert.strictEqual(r && r.name, 'Ada');
+});
+test('a different face gets no suggestion', () => {
+  const named = faceItem('1', A, { person: 'Ada' });
+  assert.strictEqual(fm.bestFaceName(faceItem('2', B), fm.knownFaces([named])), null);
+});
+test('only a picture with exactly one face teaches a name (with several faces nobody knows which one it is)', () => {
+  const two = faceItem('1', A, { person: 'Ada' }); two.faceVecs = [two.faceVecs[0], two.faceVecs[0]];
+  assert.strictEqual(fm.knownFaces([two]).size, 0);
+  assert.strictEqual(fm.knownFaces([faceItem('1', A, { person: 'Ada', trashed: Date.now() })]).size, 0);
+});
+test('a name the person said no to for this picture is not suggested again', () => {
+  const named = faceItem('1', A, { person: 'Ada' });
+  assert.strictEqual(fm.bestFaceName(faceItem('2', near(A, 0.5, 9), { noName: ['Ada'] }), fm.knownFaces([named])), null);
+});
+test('when two names fit about equally, nothing is suggested', () => {
+  const x = faceItem('1', A, { person: 'Ada' }), y = faceItem('2', near(A, 0.05, 4), { person: 'Bea' });
+  assert.strictEqual(fm.bestFaceName(faceItem('3', near(A, 0.3, 5)), fm.knownFaces([x, y])), null);
+});
+test('a face is stored as exactly 1,024 int8 numbers, and a list of the wrong size is ignored', () => {
+  const it = faceItem('1', A); assert.strictEqual(it.faceVecs[0].e.length, 1368); assert.strictEqual(fm.faceOf(it.faceVecs[0]).length, 1024);
+  assert.strictEqual(fm.faceVecsOf({ faces: [{ score: 0.9, box: [0, 0, 1, 1], emb: [1, 2, 3] }] }).length, 0);
+  assert.strictEqual(fm.faceVecsOf({ faces: [{ score: 0.3, box: [0, 0, 1, 1], emb: Array.from(A) }] }).length, 0, 'a doubtful face is ignored');
+});
+test('the library loader keeps well-formed face data and drops anything else', () => {
+  const { sanitizeItem } = require('../sanitize');
+  const good = faceItem('1', A, { person: 'Ada', suggest: { name: ' Bea ', s: 0.8 }, noName: ['Cy', 5, ''], faceDone: 1 });
+  const out = sanitizeItem(JSON.parse(JSON.stringify(good)));
+  assert.strictEqual(out.faceVecs.length, 1); assert.strictEqual(out.suggest.name, 'Bea'); eq(out.noName, ['Cy']); assert.strictEqual(out.faceDone, 1);
+  const bad = sanitizeItem({ id: '2', type: 'image', faceVecs: [{ b: [0, 0, 1, 1], e: 'short' }, { b: 'x', e: good.faceVecs[0].e }, 7, null, { e: good.faceVecs[0].e }], suggest: { name: 5, s: 'x' }, noName: 'Ada', faceDone: 'yes' });
+  eq(bad.faceVecs, []); assert.ok(!('suggest' in bad)); assert.ok(!('noName' in bad)); assert.ok(!('faceDone' in bad));
+  assert.strictEqual(sanitizeItem({ id: '3', type: 'image', faceVecs: 'not a list', suggest: { name: 'x'.repeat(500), s: 9 } }).suggest.name.length, 80);
+});
+test('face matching is off unless switched on, and nothing runs for it then', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'people.js'), 'utf8');
+  assert.match(src, /localStorage\.getItem\('faces'\) === 'on'/);
+  assert.match(src, /description: \{ enabled: faceMatchOn\(\)/);
+  assert.match(src, /const needsFaces = \(it\) => faceMatchOn\(\)/);
+  assert.match(src, /async function suggestFaces\(\) \{\n  if \(!faceMatchOn\(\)/);
+});
+test('the suggestion is only ever a question: Yes applies it, nothing else does', () => {
+  const det = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'detect.js'), 'utf8');
+  const app2 = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  assert.match(det, /className: 'dchip ask'[\s\S]{0,200}onclick: \(e\) => \{ e\.stopPropagation\(\); setPerson\(it, n\)/);
+  assert.match(app2, /'Yes, it is'/); assert.match(app2, /\(it\.noName \|\|= \[\]\)\.push\(n\)/);
+  const people = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'people.js'), 'utf8');
+  assert.ok(!/it\.person\s*=/.test(people), 'matching code must never set a name');
+});

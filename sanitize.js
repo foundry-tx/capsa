@@ -69,6 +69,14 @@ function sanitizeItem(raw, opts = {}) {
   // A palette is a list of { hex, pct } (older files may hold plain "#hex" strings): keep both, drop anything else.
   const HEX = /^#[0-9a-f]{3,8}$/i;
   if (Array.isArray(it.palette)) it.palette = it.palette.filter((c) => (typeof c === 'string' && HEX.test(c)) || (c && typeof c === 'object' && typeof c.hex === 'string' && HEX.test(c.hex) && (c.pct === undefined || Number.isFinite(c.pct)))).slice(0, 12);
+  // Face data (only when the person switched matching on): up to 12 faces, each a box and a 1,024-number list stored as base64; a suggested name; names the person said no to.
+  if ('faceVecs' in it) {
+    const ok = (v) => isObj(v) && Array.isArray(v.b) && v.b.length === 4 && v.b.every((n) => Number.isFinite(n) && n >= -1 && n <= 2) && typeof v.e === 'string' && v.e.length === 1368 && /^[A-Za-z0-9+/]+={0,2}$/.test(v.e);
+    it.faceVecs = Array.isArray(it.faceVecs) ? it.faceVecs.filter(ok).slice(0, 12).map((v) => ({ b: v.b, e: v.e })) : [];
+  }
+  if ('suggest' in it) { const s = it.suggest; if (isObj(s) && typeof s.name === 'string' && s.name.trim() && Number.isFinite(s.s)) it.suggest = { name: s.name.trim().slice(0, 80), s: Math.max(0, Math.min(1, s.s)) }; else delete it.suggest; }
+  if ('noName' in it) { it.noName = Array.isArray(it.noName) ? it.noName.filter((n) => typeof n === 'string' && n.trim()).map((n) => n.trim().slice(0, 80)).slice(0, 50) : []; if (!it.noName.length) delete it.noName; }
+  if ('faceDone' in it) { if (it.faceDone !== 1) delete it.faceDone; }
   if (it.color != null && !(typeof it.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(it.color))) it.color = null;
 
   // links and images: only safe schemes; a remote image (a tracking pixel in a shared file) is dropped unless allowed

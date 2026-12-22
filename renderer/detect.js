@@ -377,6 +377,10 @@ async function detectQueue() {
         const o = db.items.find(needsObjects);
         if (o) { setStatus(`Finding people and objects… ${db.items.filter(needsObjects).length} left`); await runObjects(o); persist(); if (++round % 5 === 0 && $('#overlay').hidden) render(); continue; }
       }
+      if (faceMatchOn() && objectsEnabled() && !objectsBroken) {
+        const f = db.items.find(needsFaces);
+        if (f) { setStatus(`Learning faces… ${db.items.filter(needsFaces).length} left`); await runFaces(f); persist(); if (++round % 5 === 0 && $('#overlay').hidden) render(); continue; }
+      }
       if (!ocrEnabled()) break;
       const next = db.items.find(needsOcr); if (!next) break;
       setStatus(`Reading text in images… ${db.items.filter(needsOcr).length} left`);
@@ -418,6 +422,10 @@ function detectChipsEl(it) {
   if (it.readMin) chip(`${it.readMin} min read`);
   if (it.video && !it.video.duration && it.video.provider !== 'Local file') chip(it.video.provider);
   if (it.person) chip(it.person, 'who');
+  else if (it.suggest && faceMatchOn()) {
+    const n = it.suggest.name, b = el('button', { className: 'dchip ask', type: 'button', title: `Looks like ${n}. Click to confirm`, onclick: (e) => { e.stopPropagation(); setPerson(it, n); } }, `${n}?`);
+    b.setAttribute('aria-label', `Is this ${n}? Click to confirm`); chips.push(b);
+  }
   if (it.type === 'image' && it.imageKind && it.imageKind !== 'photo') chip(it.imageKind); // "photo" is what most pictures are: saying so tells nothing
   if (it.pdf) {
     chip('PDF', 'price'); if (it.pdf.pages) chip(`${it.pdf.pages} page${it.pdf.pages === 1 ? '' : 's'}`); if (it.pdf.size) chip(fmtBytes(it.pdf.size));

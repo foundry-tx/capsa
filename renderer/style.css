@@ -581,3 +581,7 @@ body::after{content:"";position:fixed;inset:0;z-index:90;pointer-events:none;opa
 .who-row{margin:6px 0;display:flex;align-items:center;gap:10px}.who-row .who{flex:1;font-style:italic}
 .dchip.who{font-style:normal;font-weight:600}
 .tag-edit .chip{display:inline-flex;align-items:center;gap:6px}.tag-edit .chip .x{all:unset;cursor:pointer;opacity:.5;font-size:15px;line-height:1;padding:0 2px;border-radius:50%}.tag-edit .chip .x:hover,.tag-edit .chip .x:focus-visible{opacity:1;outline:2px solid var(--accent);outline-offset:1px}
+/* a name suggested for a face: always a question, never applied on its own */
+.dchip.ask{all:unset;box-sizing:border-box;cursor:pointer;font:500 17px/1.4 var(--hand);color:var(--accent);padding:0 10px;border-radius:99px;border:1px dashed var(--accent);pointer-events:auto}
+.dchip.ask:hover,.dchip.ask:focus-visible{background:var(--accent-soft);outline:2px solid var(--accent);outline-offset:1px}
+.ask-row{align-items:center;gap:8px;margin:2px 0 8px}

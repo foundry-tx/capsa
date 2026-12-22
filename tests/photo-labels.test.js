@@ -264,3 +264,10 @@ test('the loader drops an automatic mark that does not belong to a name', () => 
   assert.strictEqual(sanitizeItem({ id: '4', type: 'image', suggest: { name: 'Ada', s: 0, by: 'text' } }).suggest.by, 'text');
   assert.ok(!('by' in sanitizeItem({ id: '5', type: 'image', suggest: { name: 'Ada', s: 0, by: 'x' } }).suggest));
 });
+
+test('the PDF reader bar is three blocks that wrap whole, so no two buttons can overlap', () => {
+  const pdf = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'pdf.js'), 'utf8'), css = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'style.css'), 'utf8');
+  for (const g of ['pv-grp pv-nav', 'pv-grp pv-tools', 'pv-grp pv-search']) assert.ok(pdf.includes(`className: '${g}'`), g);
+  assert.match(css, /#pdfview \.pv-bar\{flex-wrap:wrap;/);
+  assert.match(css, /\.pv-grp>\*\{flex-shrink:0\}/, 'buttons keep their size');
+});

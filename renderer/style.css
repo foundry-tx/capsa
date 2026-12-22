@@ -348,9 +348,21 @@ details.ocr pre{white-space:pre-wrap;font:400 12.5px/1.55 ui-monospace,Consolas,
 .pv-bar{display:flex;align-items:center;gap:8px;padding:10px 160px 10px 16px;border-bottom:1px solid var(--line);background:var(--card);flex-wrap:nowrap;-webkit-app-region:drag}
 .pv-bar>*{-webkit-app-region:no-drag}
 .pv-title{font:italic 400 24px var(--display);max-width:26vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 8px}
-#pdfview .pv-title{min-width:90px;flex-shrink:1}
+#pdfview .pv-title{flex-shrink:1}
 #pdfview .pv-bar{gap:6px;padding-right:150px}
 #pdfview .pv-find{min-width:110px;flex-shrink:1}
+/* The reader's bar never lets two buttons sit on top of each other. It has three blocks (pages and zoom, marking tools, search). Buttons keep their size, the title and the search box give way,
+   and when the window is too narrow for all three the last blocks move down to a second row whole. */
+#pdfview .pv-bar{flex-wrap:wrap;row-gap:6px;column-gap:14px}
+.pv-grp{display:flex;align-items:center;gap:4px;min-width:0}
+.pv-grp>*{flex-shrink:0}
+.pv-nav{flex:0 1 auto}
+.pv-nav>.pv-title{flex:1 1 90px;min-width:60px}
+.pv-tools{flex:0 0 auto}
+.pv-search{flex:1 1 190px;min-width:172px}
+.pv-search>.pv-count{min-width:0}
+.pv-search>.pv-find{flex:1 1 90px;min-width:90px;max-width:none}
+#pdfview .pv-btn{min-width:34px;padding:0 10px}
 .pv-btn{min-width:36px;height:34px;padding:0 12px;border-radius:99px;border:1px solid var(--line);font:600 15px var(--head);white-space:nowrap}
 .pv-btn:hover{border-color:var(--accent);color:var(--accent)}
 .pv-num{width:58px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);text-align:center;font:inherit;outline:0}

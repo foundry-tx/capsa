@@ -443,6 +443,7 @@ function cardEl(it) {
   if (it.swatch && it.color) c.append(el('div', { className: 'swatch', style: `background:${it.color}` }));
   if (it.image) c.append(coverEl(it));
   const pad = el('div', { className: 'pad' });
+  if (it.type === 'image' && it.title && !/\.(png|jpe?g|webp|gif|heic|avif|bmp)$|^(img|dsc|screenshot|image)[ _-]?\d*$/i.test(it.title.trim())) pad.append(el('div', { className: 'cap' }, clip(it.title, 70))); // a picture's name shows when you hover it, never a file name
   if (sectionOf(it) !== 'inbox') pad.append(secChipEl(it));
   if (it.type !== 'image' && it.type !== 'quote' && it.title) pad.append(el('h3', {}, clip(it.title, 300)));
   const body = it.type === 'note' || it.type === 'quote' ? it.text : it.summary || it.text;
@@ -462,10 +463,12 @@ function cardEl(it) {
   return c;
 }
 
+let introPlayed = false;
 function render() {
   cancelAnimationFrame(graphRaf); moreObs?.disconnect();
   renderKeepY = scrollY; // read before the grid is emptied: re-drawing the same view keeps the reading position
   const grid = $('#grid'); grid.replaceChildren(); grid.style.columns = '';
+  if (!introPlayed && live().length) { introPlayed = true; grid.classList.add('entering'); setTimeout(() => grid.classList.remove('entering'), 1400); } // the very first paint only, never on every search
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === state.view));
   const f = $('#filters'); f.replaceChildren();
   $('#trashBtn').classList.toggle('on', state.view === 'trash'); renderBulk();

@@ -133,6 +133,7 @@ function classify(it) {
   if (it.imageKind === 'logo' || it.imageKind === 'illustration') add('design', 3);
   if (it.imageKind === 'document') add('work', 2);
   if (it.people) add('people', 4);                                                    // pictures with people in them
+  if (it.person) add('people', 5);                                                    // a picture you named a person in
   (it.objects || []).forEach((o) => { const inf = OBJ_INFO[o.label]; if (inf && inf.section) add(inf.section, inf.weight); }); // books, food, animals, vehicles…
   if (it.isbn) add('reading', 4);                                                     // anything carrying a book number
   if (it.detected && it.detected.video) add('video', 4);                             // screenshots of a video player

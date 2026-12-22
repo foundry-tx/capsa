@@ -106,3 +106,58 @@ test('people and face counts survive a restart; list-shaped or nonsense values a
   const kept = sanitizeItem({ id: 'b', type: 'image', title: 't', raw: { o: [['cat', 80, 0, 0, 1, 1]], f: [] }, objTags: ['cat', 'animal'] });
   assert.ok(kept.raw && kept.objTags.length === 2, 'the saved findings and the list of tags they added are kept');
 });
+
+// ---- naming the person in a picture, and black-and-white photos ----
+const calls = [];
+const named = load('renderer/app.js', { consts: ['FILLER_TAGS'], functions: ['setPerson', 'quietTags'], globals: { autoSection: () => calls.push('section'), persist: () => calls.push('persist'), render: () => calls.push('render') } });
+test('naming a person keeps the name with the picture as a tag, once, and a new name replaces the old one', () => {
+  const it = { id: 'k', type: 'image', tags: ['image', 'photo'] };
+  named.setPerson(it, '  Kobe   Bryant ');
+  assert.strictEqual(it.person, 'Kobe Bryant'); eq(it.tags, ['image', 'photo', 'person', 'Kobe Bryant']);
+  named.setPerson(it, 'Kobe Bryant'); eq(it.tags, ['image', 'photo', 'person', 'Kobe Bryant'], 'saving the same name twice changes nothing');
+  named.setPerson(it, 'Michael Jordan'); assert.strictEqual(it.person, 'Michael Jordan'); assert.ok(!it.tags.includes('Kobe Bryant') && it.tags.includes('Michael Jordan'));
+  named.setPerson(it, '   '); assert.ok(!('person' in it) && !it.tags.includes('Michael Jordan'), 'an empty name removes it');
+  assert.ok(calls.includes('section') && calls.includes('persist') && calls.includes('render'));
+});
+test('a name is limited to 80 characters and treated as plain text', () => {
+  const it = { id: 'k', type: 'image', tags: [] }; named.setPerson(it, '<b>x</b>'.repeat(30));
+  assert.strictEqual(it.person.length, 80); assert.ok(!/[\n\r]/.test(it.person));
+});
+test('a named picture shows the name once: the person tag and the name tag are not repeated under the chip', () => {
+  const it = { type: 'image', imageKind: 'photo', person: 'Kobe Bryant', objects: [], tags: ['image', 'photo', 'person', 'Kobe Bryant', 'sunset'] };
+  eq(named.quietTags(it), ['sunset']);
+});
+test('naming a person puts the picture in People, and the name is a chip with a way to type it in the picture view', () => {
+  const r = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(/if \(it\.person\) add\('people', 5\);/.test(r('renderer/sections.js')));
+  assert.ok(/if \(it\.person\) chip\(it\.person, 'who'\);/.test(r('renderer/detect.js')));
+  const app = r('renderer/app.js');
+  assert.ok(/if \(it\.type === 'image'\) side\.append\(whoEl\(it\)\);\n    side\.append\(sectionPicker\(it\), tagEditorEl\(it\)\);/.test(app), 'pictures and links get the name field and a tag box (they had none)' && /placeholder: 'Who is this\? Type a name'/.test(app) && /input\.setAttribute\('aria-label', 'Name of the person in this picture'\); input\.setAttribute\('list', 'people-names'\);/.test(app));
+  assert.ok(/onchange\(\) \{ setPerson\(it, this\.value\); openItem\(it\); \}/.test(app) && /className: 'meta' \}, 'Person'\)/.test(app), 'the view is refreshed after naming and the field has a visible label');
+  assert.ok(!/ list: 'people-names'/.test(app), '"list" is read-only on an input: assigning it throws and the picture view would not open');
+  assert.ok(!/recogni[sz]e|identify/i.test(app.slice(app.indexOf('function setPerson'), app.indexOf('function cardEl'))) || /never guesses/.test(app), 'the code says it never guesses who someone is');
+});
+
+const kindApp = (photo, drawing, trash = {}) => {
+  const added = [];
+  const k = load('renderer/people.js', { consts: ['KIND_MARGIN', 'needsKind'], functions: ['checkKind'], globals: {
+    decodedVec: () => ({ c: [127, 0] }), kindVecs: async () => [photo, drawing, drawing, drawing], SmartCore,
+    addDetectTag: (it, t) => { added.push(t); if (!it.tags.includes(t)) it.tags.push(t); return true; }, autoSection: () => {}, dirty: new Set(), ...trash } });
+  return { k, added };
+};
+test('a black-and-white photo the quick check called an illustration becomes a photo, and a real illustration stays one', async () => {
+  const { k } = kindApp([114, 13], [25, 114]);            // vectors are the app's 8-bit numbers (127 = 1.0): this picture is closer to "a photograph"
+  const bw = { id: 'b', type: 'image', imageKind: 'illustration', tags: ['image', 'illustration', 'dark'] };
+  assert.ok(k.needsKind(bw)); assert.strictEqual(await k.checkKind(bw), true);
+  assert.strictEqual(bw.imageKind, 'photo'); eq(bw.tags, ['image', 'dark', 'photo']); assert.ok(!k.needsKind(bw), 'asked only once');
+  const { k: k2 } = kindApp([25, 114], [114, 13]);        // closer to a drawing
+  const art = { id: 'a', type: 'image', imageKind: 'illustration', tags: ['image', 'illustration'] };
+  await k2.checkKind(art); assert.strictEqual(art.imageKind, 'illustration'); assert.ok(art.tags.includes('illustration')); assert.ok(!k2.needsKind(art));
+});
+test('the second look only applies to illustrations and waits until SigLIP has the picture', async () => {
+  const { k } = kindApp([127, 0], [0, 127]);
+  for (const it of [{ type: 'image', imageKind: 'photo' }, { type: 'image', imageKind: 'screenshot' }, { type: 'link', imageKind: 'illustration' }, { type: 'image', imageKind: 'illustration', trashed: true }, { type: 'image', imageKind: 'illustration', kindChecked: 1 }]) assert.ok(!k.needsKind(it), JSON.stringify(it));
+  const { k: none } = kindApp([127, 0], [0, 127], { decodedVec: () => null });
+  const waiting = { id: 'w', type: 'image', imageKind: 'illustration', tags: ['illustration'] };
+  assert.strictEqual(await none.checkKind(waiting), false); assert.ok(none.needsKind(waiting), 'still waiting, asked again later');
+});

@@ -576,3 +576,8 @@ body::after{content:"";position:fixed;inset:0;z-index:90;pointer-events:none;opa
 .view-empty{column-span:all;grid-column:1/-1;text-align:center;padding:12vh 20px;color:var(--muted);font:italic 400 28px/1.25 var(--display);animation:capsaSoftIn .6s ease .7s both}
 @keyframes capsaSoftIn{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.view-empty{animation:none}}
+
+/* naming the person in a picture */
+.who-row{margin:6px 0;display:flex;align-items:center;gap:10px}.who-row .who{flex:1;font-style:italic}
+.dchip.who{font-style:normal;font-weight:600}
+.tag-edit .chip{display:inline-flex;align-items:center;gap:6px}.tag-edit .chip .x{all:unset;cursor:pointer;opacity:.5;font-size:15px;line-height:1;padding:0 2px;border-radius:50%}.tag-edit .chip .x:hover,.tag-edit .chip .x:focus-visible{opacity:1;outline:2px solid var(--accent);outline-offset:1px}

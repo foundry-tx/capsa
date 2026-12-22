@@ -446,9 +446,39 @@ const clip = (s, n) => { s = String(s); return s.length > n ? `${s.slice(0, n)}�
 const FILLER_TAGS = new Set(['image', 'photo', 'link']), SHAPE_TAGS = new Set(['panorama', 'landscape', 'portrait', 'square', 'dark', 'low-res', 'high-res']);
 function quietTags(it) {
   const seen = new Set([it.type, it.kind, it.imageKind, ...FILLER_TAGS, ...((it.objects || []).slice(0, 3).map((o) => o.label))]);
-  if (it.people) ['person', 'people'].forEach((t) => seen.add(t));
+  if (it.people || it.person) ['person', 'people'].forEach((t) => seen.add(t));
+  if (it.person) seen.add(it.person); // the name has its own chip
   if (it.type === 'image') SHAPE_TAGS.forEach((t) => seen.add(t));
   return (it.tags || []).filter((t) => !seen.has(t));
+}
+// Naming the person in a picture. Capsa never guesses who someone is from their face: you say it once, and it is kept with the picture.
+function setPerson(it, raw) {
+  const name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 80), old = it.person;
+  if (old) it.tags = (it.tags || []).filter((t) => t !== old);
+  if (name) { it.person = name; it.tags = [...new Set([...(it.tags || []), 'person', name])]; } else delete it.person;
+  autoSection(it); persist(); render();
+}
+function whoEl(it) {
+  const names = [...new Set(db.items.map((i) => i.person).filter(Boolean))].sort();
+  const input = el('input', { className: 'taginput who', placeholder: 'Who is this? Type a name', value: it.person || '', maxLength: 80,
+    onkeydown(e) { if (e.key === 'Enter') { e.preventDefault(); this.blur(); } },
+    onchange() { setPerson(it, this.value); openItem(it); } }); // opened again so the section and tags shown are the new ones
+  input.setAttribute('aria-label', 'Name of the person in this picture'); input.setAttribute('list', 'people-names'); // "list" is read-only as a property: it can only be set as an attribute
+  return el('div', { className: 'row who-row' }, el('span', { className: 'meta' }, 'Person'), input, el('datalist', { id: 'people-names' }, names.map((n) => el('option', { value: n }))));
+}
+// Tags on a picture or link: see them, take one away (a wrong guess), add your own.
+function tagEditorEl(it) {
+  const row = el('div', { className: 'row tag-edit' });
+  const input = el('input', { className: 'taginput', placeholder: '+ tag', maxLength: 80, onkeydown(e) {
+    const t = this.value.trim().toLowerCase(); if (e.key !== 'Enter' || !t) return; e.preventDefault();
+    it.tags = [...new Set([...(it.tags || []), t])]; persist(); render(); paint(); row.querySelector('.taginput').focus();
+  } });
+  input.setAttribute('aria-label', 'Add a tag');
+  const paint = () => row.replaceChildren(...(it.tags || []).map((t) => {
+    const x = el('button', { className: 'x', type: 'button', title: `Remove “${t}”`, onclick: () => { it.tags = it.tags.filter((o) => o !== t); if (t === it.person) delete it.person; persist(); render(); paint(); } }, '\u00d7');
+    x.setAttribute('aria-label', `Remove tag ${t}`); return el('span', { className: 'chip' }, t, x);
+  }), input);
+  paint(); return row;
 }
 function cardEl(it) {
   if (isSealed(it)) return sealedCardEl(it);
@@ -575,7 +605,8 @@ function openItem(it) {
     if (it.text) side.append(el('p', {}, it.text));
     { const en = entityEl(it); if (en) side.append(en); }
     { const dp = detectedPanel(it); if (dp) side.append(dp); }
-    side.append(sectionPicker(it));
+    if (it.type === 'image') side.append(whoEl(it));
+    side.append(sectionPicker(it), tagEditorEl(it));
     if (typeof collectionsEl === 'function') { const cs = collectionsEl(it); if (cs) side.append(cs); }
     const rel = relatedEl(it); if (rel) side.append(rel);
     const row = el('div', { className: 'row' });

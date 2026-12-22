@@ -417,6 +417,7 @@ function detectChipsEl(it) {
   if (it.price) chip(fmtPrice(it.price), 'price');
   if (it.readMin) chip(`${it.readMin} min read`);
   if (it.video && !it.video.duration && it.video.provider !== 'Local file') chip(it.video.provider);
+  if (it.person) chip(it.person, 'who');
   if (it.type === 'image' && it.imageKind && it.imageKind !== 'photo') chip(it.imageKind); // "photo" is what most pictures are: saying so tells nothing
   if (it.pdf) {
     chip('PDF', 'price'); if (it.pdf.pages) chip(`${it.pdf.pages} page${it.pdf.pages === 1 ? '' : 's'}`); if (it.pdf.size) chip(fmtBytes(it.pdf.size));

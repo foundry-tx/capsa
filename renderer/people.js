@@ -109,6 +109,19 @@ function applyObjects(it, d, verdict) {
   it.objects.slice(0, 6).forEach((o) => { const inf = OBJ_INFO[o.label]; add(o.label); if (inf && inf.tag !== o.label) add(inf.tag); });
 }
 const OBJ_TOP_MIN = 0.06, OBJ_TOP_MARGIN = 0.012;   // how close, and how far ahead of the runner-up, the closest name must be to be added
+// Few colours and big flat areas also describe a black-and-white photo with a dark, blurred background, so a picture the quick check
+// called an illustration is asked once more: is it closer to "a photograph" or to a drawing?
+const KIND_MARGIN = 0.01; // tested: a black-and-white photo scored +0.017 and a real illustration -0.042
+let _kindVecs = null;
+const kindVecs = () => (_kindVecs ||= aiCall('worker.js', 'picText', ['a photograph', 'an illustration', 'a drawing or cartoon', 'a painting']).catch((e) => { _kindVecs = null; throw e; }));
+const needsKind = (it) => !it.trashed && it.type === 'image' && it.imageKind === 'illustration' && !it.kindChecked;
+async function checkKind(it) {
+  let d; try { d = decodedVec(it); } catch { return false; } if (!d || !d.c) return false;
+  const [ph, il, dr, pa] = await kindVecs(), cs = SmartCore.cosine, sp = cs(ph, d.c), si = Math.max(cs(il, d.c), cs(dr, d.c), cs(pa, d.c));
+  it.kindChecked = 1; it.kindScore = [Math.round(sp * 1000) / 1000, Math.round(si * 1000) / 1000];
+  if (sp - si >= KIND_MARGIN) { it.imageKind = 'photo'; it.tags = (it.tags || []).filter((t) => t !== 'illustration'); addDetectTag(it, 'photo'); autoSection(it); dirty.add(it.id); } else dirty.add(it.id);
+  return true;
+}
 const needsSettle = (it) => !it.trashed && it.type === 'image' && it.objDone === 1 && it.objChecked == null; // found before, never double-checked
 // Double-check one picture. Returns false while it is still waiting for SigLIP to see the picture.
 async function settleObjects(it, raw) {
@@ -120,7 +133,7 @@ async function settleObjects(it, raw) {
 let settling = false;
 async function settleAll() {
   if (settling) return; settling = true;
-  try { let n = 0; for (const it of db.items.filter(needsSettle)) { if (await settleObjects(it) && ++n % 20 === 0) { persist(); await _sleep(50); } } if (n) { persist(); if ($('#overlay').hidden) render(); } }
+  try { let n = 0; for (const it of db.items.filter((i) => needsSettle(i) || needsKind(i))) { if ((needsKind(it) ? await checkKind(it).catch(() => false) : await settleObjects(it)) && ++n % 20 === 0) { persist(); await _sleep(50); } } if (n) { persist(); if ($('#overlay').hidden) render(); } }
   finally { settling = false; }
 }
 async function runObjects(it) {

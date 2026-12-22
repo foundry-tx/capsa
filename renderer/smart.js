@@ -76,22 +76,28 @@ async function smartQueue() {
       const it = todo.shift(); smartDone++;
       if (it.trashed || !needsLearning(it)) continue;
       setStatus(`Learning your library… ${todo.length + 1} left`);
+      const began = performance.now();
       try {
         if (needsClip(it)) { const v = await aiCall('worker.js', 'picImage', await blobOf(it.image)); const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); o.s = SmartCore.toB64(v); delete o.c; }
         if (needsMini(it)) { const t = textOf(it); const [v] = await aiCall('worker.js', 'sentence', [t]); const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); o.t = SmartCore.toB64(v); o.h = SmartCore.hash(t); }
         for (const f of failed) markFailed(f); failed = []; fails = 0; // the models work, so those earlier failures are really bad files: stop retrying them
       } catch {
+        // Is it this picture, or the setup? A tiny test sentence tells them apart: if the models answer, only this item is bad,
+        // so it is set aside and smart search carries on. (A corrupt photo, an empty file or an image bomb must never turn it off.)
+        let healthy = false; try { await aiCall('worker.js', 'sentence', ['ok']); healthy = true; } catch { /* the models really are down */ }
+        if (healthy) { markFailed(it); failed = []; fails = 0; continue; }
         failed.push(it);
         if (++fails >= 3) { aiBroken['worker.js'] = true; toast('Smart search could not start, so Capsa will keep using plain search'); break; } // never mark items on a broken setup
         continue;
       }
-      if (++sinceSave >= 8) { persist(); sinceSave = 0; await _sleep(30); }
+      await _sleep(Math.min(500, (performance.now() - began) * (document.hasFocus() ? 1.5 : 0.1))); // while you use Capsa it works about 40% of the time, so scrolling and typing stay smooth; when you are away it hurries up and finishes sooner
+      if (++sinceSave >= 8) { persist(); sinceSave = 0; settleAll(); await _sleep(30); } // pictures just learned get their detections double-checked
     }
-  } finally { smartRunning = false; if (sinceSave) persist(); setStatus(''); }
+  } finally { smartRunning = false; if (sinceSave) persist(); setStatus(''); settleAll(); }
 }
 function markFailed(it) { const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); if (needsClip(it)) { o.s = ''; delete o.c; } if (needsMini(it)) { o.t = ''; o.h = SmartCore.hash(textOf(it)); } }
 const _detectQueueBase = detectQueue;
-detectQueue = async function () { try { await _detectQueueBase(); } finally { setTimeout(smartQueue, 500); } };
+detectQueue = async function () { try { await _detectQueueBase(); } finally { settleAll(); suggestFaces(); setTimeout(smartQueue, 500); } };
 setTimeout(smartQueue, 4000);
 setInterval(() => { if (smartEnabled() && !smartRunning) smartQueue(); }, 120000); // pick up newly saved things
 

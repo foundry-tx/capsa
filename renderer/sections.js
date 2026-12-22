@@ -133,6 +133,7 @@ function classify(it) {
   if (it.imageKind === 'logo' || it.imageKind === 'illustration') add('design', 3);
   if (it.imageKind === 'document') add('work', 2);
   if (it.people) add('people', 4);                                                    // pictures with people in them
+  if (it.person) add('people', 5);                                                    // a picture you named a person in
   (it.objects || []).forEach((o) => { const inf = OBJ_INFO[o.label]; if (inf && inf.section) add(inf.section, inf.weight); }); // books, food, animals, vehicles…
   if (it.isbn) add('reading', 4);                                                     // anything carrying a book number
   if (it.detected && it.detected.video) add('video', 4);                             // screenshots of a video player
@@ -189,7 +190,7 @@ const resortAll = () => sortItems(db.items.filter((i) => i.sectionAuto !== false
 function codeBlockEl(it) {
   if ((it.type !== 'note' && it.type !== 'quote') || sectionOf(it) !== 'code' || isSealed(it)) return null;
   const c = itemCode(it); if (!c.isCode) return null;
-  const lines = c.body.split('\n'), shown = lines.slice(0, 14).join('\n') + (lines.length > 14 ? '\n…' : '');
+  const lines = c.body.slice(0, 6000).split('\n'), shown = lines.slice(0, 14).join('\n') + (lines.length > 14 ? '\n…' : '');
   return el('div', { className: 'codewrap' },
     el('div', { className: 'codebar' }, el('span', {}, c.lang || 'code'),
       el('button', { className: 'copy', onclick: (e) => { e.stopPropagation(); navigator.clipboard.writeText(c.body).then(() => toast('Code copied'), () => toast('Could not copy')); } }, 'Copy')),

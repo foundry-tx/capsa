@@ -202,6 +202,7 @@ function startAmbient(kind, vol) {
   amb = { ctx, gain, kind, scale };
 }
 function openFocusRoom(it) {
+  if (it.type === 'note' && !String(it.title || '').trim() && !String(it.text || '').trim() && !it.image) blankNote = it; // a note left empty is removed when you close it, like any new note
   const ov = $('#overlay'); ov.hidden = true; ov.replaceChildren();
   const title = el('input', { className: 'fr-title fr-ui', value: it.title || '', placeholder: 'Untitled' });
   const area = el('textarea', { className: 'fr-text', placeholder: 'Just write…', value: it.text });

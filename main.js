@@ -8,7 +8,7 @@ const { Readable } = require('stream');
 
 const { Store } = require('./store');
 const { sanitizeData, sanitizeItem } = require('./sanitize');
-const { Media, EXT, MIME } = require('./media');
+const { Media, EXT, MIME, TOO_BIG_SVG } = require('./media');
 const { scan } = require('./importers');
 const ocr = require('./ocr');
 const { pathToFileURL, fileURLToPath } = require('url');
@@ -169,6 +169,15 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false, navigateOnDragDrop: false },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // If the window's page is killed (memory ran out, a bad file), bring it back with the library as saved, instead of leaving a blank window.
+  let crashes = [];
+  win.webContents.on('render-process-gone', (_e, d) => {
+    log('window process stopped:', d.reason, 'code', d.exitCode);
+    if (d.reason === 'clean-exit' || win.isDestroyed()) return;
+    const now = Date.now(); crashes = crashes.filter((t) => now - t < 60000); crashes.push(now);
+    if (crashes.length > 3) { dialog.showMessageBox(win, { type: 'error', message: 'Capsa keeps stopping', detail: `The window stopped ${crashes.length} times in a minute (${d.reason}), so Capsa will not restart it again. Your library is safe. Close Capsa and open it again. If this keeps happening, close other programs to free memory.` }); return; }
+    win.webContents.reload();
+  });
 }
 
 ipcMain.handle('db:load', () => { // repair anything damaged on the way in, so one bad item can never blank the library
@@ -200,7 +209,7 @@ async function cacheImage(url) {
     if (!r.ok || !EXT[type]) return url;
     const buf = await readCapped(r, 40e6);
     return buf && buf.length > 0 ? media.put(buf, EXT[type]) : url;
-  } catch { return url; }
+  } catch (e) { return e && e.tooBig ? '' : url; } // a picture too large to open safely is left out; the page itself is still saved
 }
 
 /* ---------- page screenshot (for links whose page names no picture) ----------
@@ -407,7 +416,7 @@ ipcMain.handle('media:put', (_e, dataUrl) => media.putDataUrl(dataUrl));
 // Text recognition runs here, in the background, on a file Capsa itself stored. Nothing leaves the computer.
 ipcMain.handle('ocr:run', async (_e, url) => {
   const file = media.path(String(url).replace(/^mind-media:\/\/f\//, ''));
-  if (!file || !fs.existsSync(file) || /\.svg$/i.test(file)) return { ok: false };
+  if (!file || !fs.existsSync(file) || /\.svg$/i.test(file) || media.oversize(path.basename(file))) return { ok: false };
   try { return { ok: true, ...(await ocr.recognize(fs.readFileSync(file))) }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
 });
 /* ---------- PDFs ---------- */
@@ -541,6 +550,8 @@ if (gotLock) app.whenReady().then(() => { // a second copy must not open the dat
         const h = new Headers(r.headers); h.set('content-type', 'application/pdf'); h.set('access-control-allow-origin', '*'); Object.entries(SAFE).forEach(([k, v]) => h.set(k, v)); return new Response(r.body, { status: r.status, headers: h });
       });
     }
+    const big = media.oversize(path.basename(file)); // a picture too large to open safely is never handed to the window, which would be killed trying to draw it
+    if (big) return new Response(TOO_BIG_SVG(big), { headers: { ...SAFE, 'content-type': 'image/svg+xml', 'access-control-allow-origin': '*' } });
     return new Response(fs.readFileSync(file), { headers: { ...SAFE, 'content-type': MIME[path.extname(file).slice(1)] || 'application/octet-stream', 'access-control-allow-origin': '*', 'cache-control': 'max-age=31536000' } });
   });
   protocol.handle('mind-pdf', (req) => {
@@ -579,7 +590,7 @@ if (gotLock) app.whenReady().then(() => { // a second copy must not open the dat
   catch (e) { log('library could not be opened:', e); dialog.showErrorBox('Capsa cannot open this library', `${String(e.message || e)}\n\nNothing was changed or deleted. Close any other program that may be using it (a backup or sync tool, or another copy of Capsa) and start Capsa again.`); app.exit(1); return; } // e.g. a library made by a newer version: left untouched
   setInterval(() => store.backup(), 3600e3); // snapshots are limited to one an hour, so this only acts when you have been working
   createWindow(); startServices();
-  if (store.recovered) { const { from, damagedCopy } = store.recovered; log('library was damaged and restored from', from); dialog.showMessageBox(mainWin(), { type: 'warning', message: 'Capsa repaired your library', detail: from ? `The library file was damaged, so Capsa restored the newest automatic copy (${from}). Changes made after that copy was taken may be missing.\n\nThe damaged file was kept at:\n${damagedCopy}` : `The library file was damaged and no automatic copy existed, so Capsa started with an empty library.\n\nThe damaged file was kept at:\n${damagedCopy}` }); }
+  if (store.recovered) { const { from, damagedCopy, reason } = store.recovered; log('library was', reason || 'damaged', 'and restored from', from); dialog.showMessageBox(mainWin(), { type: 'warning', message: 'Capsa repaired your library', detail: reason === 'empty' || reason === 'missing' ? `The library file was ${reason === 'empty' ? 'empty' : 'missing'}. A sync tool, antivirus or a full disk often causes that. Capsa restored the newest automatic copy (${from}). Changes made after that copy was taken may be missing.\n\nIf you meant to start over, quit Capsa and delete the backups folder next to the library file.` : from ? `The library file was damaged, so Capsa restored the newest automatic copy (${from}). Changes made after that copy was taken may be missing.\n\nThe damaged file was kept at:\n${damagedCopy}` : `The library file was damaged and no automatic copy existed, so Capsa started with an empty library.\n\nThe damaged file was kept at:\n${damagedCopy}` }); }
 });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); store?.close(); ocr.stop(); try { fs.rmSync(openDir(), { recursive: true, force: true }); } catch { /* still open in a viewer */ } });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

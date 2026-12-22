@@ -87,6 +87,9 @@
     return sc.filter(([, s], i) => s >= floor && (i === 0 || s >= sc[0][1] - 0.02)).slice(0, n);
   }
 
-  const api = { cluster, nearestNames, toUnit, toB64, fromB64, cosine, hash, goodVec, buildSpell, cost, suggest, fixQuery, pick };
+  // Every name ranked by how close its vector is to a picture's, best first: [{ i: position in the list, s: closeness }].
+  const rankNames = (vec, nameVecs) => nameVecs.map((v, i) => ({ i, s: cosine(v, vec) })).sort((a, b) => b.s - a.s);
+
+  const api = { rankNames, cluster, nearestNames, toUnit, toB64, fromB64, cosine, hash, goodVec, buildSpell, cost, suggest, fixQuery, pick };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SmartCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

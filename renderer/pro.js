@@ -31,7 +31,7 @@ function paginate(list, grid) {
   const els = new Map(); // index -> card element
   let lanes = 0, laneW = 0, pos = [], raf = 0, dead = false;
   const cs = getComputedStyle(grid), padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0, padT = parseFloat(cs.paddingTop) || 0;
-  const guess = (it) => { const m = heightMemo.get(it.id); if (m) return m.w === laneW ? m.h : m.h - m.img + coverH(it, laneW); return coverH(it, laneW) + (it.image ? 64 : 132); };
+  const guess = (it) => { const m = heightMemo.get(it.id); if (m) return m.w === laneW ? m.h : m.h - m.img + coverH(it, laneW); return coverH(it, laneW) + (it.type === 'image' ? 4 : it.image ? 64 : 132); };
   function layout() {
     const W = grid.clientWidth - padL - padR, [minW, maxN] = MASONRY[state.size] || MASONRY.m;
     lanes = Math.max(1, Math.min(maxN, Math.floor((W + GAP) / (minW + GAP)))); laneW = (W - GAP * (lanes - 1)) / lanes;
@@ -57,7 +57,7 @@ function paginate(list, grid) {
         if (near && !els.has(i)) {
           let c; try { c = cardEl(list[i]); } catch (e) { console.warn('Skipped a damaged item', list[i] && list[i].id, e); continue; }
           if (state.query) highlight(c, state.query);
-          c.dataset.i = i; place(c, p); grid.append(c); els.set(i, c); fresh.push(i);
+          c.dataset.i = i; if (grid.classList.contains('entering')) c.style.setProperty('--i', Math.min(i, 14)); place(c, p); grid.append(c); els.set(i, c); fresh.push(i);
         } else if (!near && els.has(i)) { els.get(i).remove(); els.delete(i); }
       }
       if (!fresh.length) break;

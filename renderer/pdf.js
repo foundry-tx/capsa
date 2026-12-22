@@ -320,12 +320,13 @@ async function openPdfViewer(it, startPage = 0, query = '', opts = {}) { // opts
     room.remove(); closePdf(doc); persist(); render(); if (!opts.direct) openItem(it);
   }
   const room = el('div', { id: 'pdfview' },
-    el('div', { className: 'pv-bar' }, btn('← Close', 'Close (Esc)', close), btn('☰', 'Contents and page previews', toggleSide), el('span', { className: 'pv-title' }, it.title),
-      btn('‹', 'Previous page (←)', () => viewer.previousPage()), num, el('span', { className: 'pv-of' }, `/ ${total}`), btn('›', 'Next page (→)', () => viewer.nextPage()),
-      btn('−', 'Zoom out (-)', () => zoomBy(1 / 1.2)), zoomSel, btn('+', 'Zoom in (+)', () => zoomBy(1.2)),
-      btn('⟳', 'Rotate pages', () => { viewer.pagesRotation = (viewer.pagesRotation + 90) % 360; }),
-      el('span', { className: 'pv-sep' }), ...tools, saveBtn, el('span', { className: 'pv-grow' }),
-      findIn, findCount, btn('↑', 'Previous match (Shift+Enter)', () => find('again', true)), btn('↓', 'Next match (Enter)', () => find('again', false))),
+    el('div', { className: 'pv-bar' },
+      el('div', { className: 'pv-grp pv-nav' }, btn('← Close', 'Close (Esc)', close), btn('☰', 'Contents and page previews', toggleSide), el('span', { className: 'pv-title' }, it.title),
+        btn('‹', 'Previous page (←)', () => viewer.previousPage()), num, el('span', { className: 'pv-of' }, `/ ${total}`), btn('›', 'Next page (→)', () => viewer.nextPage()),
+        btn('−', 'Zoom out (-)', () => zoomBy(1 / 1.2)), zoomSel, btn('+', 'Zoom in (+)', () => zoomBy(1.2)),
+        btn('⟳', 'Rotate pages', () => { viewer.pagesRotation = (viewer.pagesRotation + 90) % 360; })),
+      el('div', { className: 'pv-grp pv-tools' }, ...tools, saveBtn),
+      el('div', { className: 'pv-grp pv-search' }, findIn, findCount, btn('↑', 'Previous match (Shift+Enter)', () => find('again', true)), btn('↓', 'Next match (Enter)', () => find('again', false)))),
     el('div', { className: 'pv-stage' }, side, el('div', { className: 'pv-main' }, scroll)));
   $('#overlay').hidden = true; $('#overlay').replaceChildren();
   document.body.append(room); document.addEventListener('keydown', onKey, true); addEventListener('resize', onResize);

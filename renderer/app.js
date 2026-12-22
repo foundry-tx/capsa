@@ -152,6 +152,7 @@ async function enhance(it, quiet) {
 const JOB_STAGES = {}; // stage name -> async (item) => void; throws to retry later
 function enqueue(id, stage) { jobChanges.push({ item: id, stage, op: 'add' }); }
 let jobsRunning = false, jobTimer = 0;
+const FETCH_TRIES = 8; // the same number as Store.MAX_TRIES: after this many attempts the job stays failed
 async function runJobs() {
   if (jobsRunning) return; jobsRunning = true; clearTimeout(jobTimer);
   let next = null;
@@ -163,7 +164,10 @@ async function runJobs() {
         const it = db.items.find((i) => i.id === j.item), fn = JOB_STAGES[j.stage];
         if (!it || it.trashed || !fn) { jobChanges.push({ item: j.item, stage: j.stage, op: 'done' }); continue; } // nothing left to do
         try { await fn(it); jobChanges.push({ item: j.item, stage: j.stage, op: 'done' }); }
-        catch (e) { jobChanges.push({ item: j.item, stage: j.stage, op: 'fail', error: String(e && e.message || e) }); }
+        catch (e) {
+          jobChanges.push({ item: j.item, stage: j.stage, op: 'fail', error: String(e && e.message || e) });
+          if (j.stage === 'fetch') { it.fetchFailed = true; if ((j.tries || 0) + 1 >= FETCH_TRIES) delete it.fetching; dirty.add(it.id); }
+        }
         await persistNow();
       }
       if ($('#overlay').hidden) render();
@@ -203,11 +207,12 @@ JOB_STAGES.fetch = async (item) => {
   } else { item.tags = [...new Set([...(item.tags || []), 'link', new URL(url).hostname.replace(/^www\./, '').split('.')[0]])]; await tagVideoByUrl(item); }
   if (keepTitle) item.title = keepTitle;
   if (!item.image && !item.video && !item.pdf && !item.noShot && (m.ok ? m.fileKind !== 'image' && !m.fileKind : /^HTTP (4|5)\d\d/.test(m.error || ''))) enqueue(item.id, 'shot'); // no picture (or the page refused a plain fetch): take one of the page in a real browser
-  delete item.fetching; autoSection(item); dirty.add(item.id);
+  delete item.fetching; delete item.fetchFailed; autoSection(item); dirty.add(item.id);
   enhance(item, true); detectQueue(); pdfQueue();
 };
 async function saveImageData(data, name) {
-  const url = (await window.mind.storeImage(data)) || data; // saved as a file on disk, never inside the database
+  const url = await window.mind.storeImage(data); // saved as a file on disk, never inside the database
+  if (!url) return toast('That picture could not be saved. It may be over 150 megapixels, or a format Capsa cannot open.');
   const color = await dominantColor(url);
   db.items.unshift(withSection({ id: uid(), type: 'image', title: name || 'Image', image: url, color, tags: ['image'], created: Date.now(), pinned: false, text: '' }));
   persist(); render(); toast('Image saved'); detectQueue();
@@ -436,22 +441,75 @@ function openPalette() {
 /* ---------- rendering ---------- */
 // Card previews show checklists as boxes instead of raw "- [ ]" markup.
 const previewText = (t) => String(t).replace(/^(\s*)[-*] \[ \]/gm, '$1\u2610').replace(/^(\s*)[-*] \[[xX]\]/gm, '$1\u2611');
+const clip = (s, n) => { s = String(s); return s.length > n ? `${s.slice(0, n)}…` : s; }; // a card only shows a preview: a huge note must never become a huge card
+// The tags worth showing on a card: not the ones that only repeat the kind of thing it is, its shape, or a chip already shown.
+const FILLER_TAGS = new Set(['image', 'photo', 'link']), SHAPE_TAGS = new Set(['panorama', 'landscape', 'portrait', 'square', 'dark', 'low-res', 'high-res']);
+function quietTags(it) {
+  const seen = new Set([it.type, it.kind, it.imageKind, ...FILLER_TAGS, ...((it.objects || []).slice(0, 3).map((o) => o.label))]);
+  if (it.people || it.person) ['person', 'people'].forEach((t) => seen.add(t));
+  if (it.person) seen.add(it.person); // the name has its own chip
+  if (it.type === 'image') SHAPE_TAGS.forEach((t) => seen.add(t));
+  return (it.tags || []).filter((t) => !seen.has(t));
+}
+// Naming the person in a picture. Capsa never guesses who someone is from their face: you say it once, and it is kept with the picture.
+function setPerson(it, raw) {
+  delete it.personAuto; // a name you set yourself
+  const name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 80), old = it.person;
+  if (old) it.tags = (it.tags || []).filter((t) => t !== old);
+  if (name) { it.person = name; it.tags = [...new Set([...(it.tags || []), 'person', name])]; } else delete it.person;
+  autoSection(it); persist(); render();
+  if (typeof faceMatchOn === 'function' && faceMatchOn()) { if (needsFaces(it)) detectQueue(); suggestFaces(); } // learn this face, then look for it in the other pictures
+}
+function whoEl(it) {
+  const names = [...new Set(db.items.map((i) => i.person).filter(Boolean))].sort();
+  const input = el('input', { className: 'taginput who', placeholder: 'Who is this? Type a name', value: it.person || '', maxLength: 80,
+    onkeydown(e) { if (e.key === 'Enter') { e.preventDefault(); this.blur(); } },
+    onchange() { setPerson(it, this.value); openItem(it); } }); // opened again so the section and tags shown are the new ones
+  input.setAttribute('aria-label', 'Name of the person in this picture'); input.setAttribute('list', 'people-names'); // "list" is read-only as a property: it can only be set as an attribute
+  const wrap = el('div', {}, el('div', { className: 'row who-row' }, el('span', { className: 'meta' }, 'Person'), input, el('datalist', { id: 'people-names' }, names.map((n) => el('option', { value: n })))));
+  if (it.person && it.personAuto) { // named by Capsa itself: say so, and make it easy to undo
+    wrap.append(el('div', { className: 'row ask-row' }, el('span', { className: 'meta' }, 'Named automatically, because the face is a very close match.'),
+      el('button', { className: 'pill ghost', type: 'button', onclick: () => { const n = it.person; (it.noName ||= []).push(n); setPerson(it, ''); openItem(it); } }, 'Wrong'))); // the refusal is saved first, or the same match would name it again at once
+  }
+  if (!it.person && it.suggest && faceMatchOn()) { // the face looks like one you named: a suggestion, never applied by itself
+    const n = it.suggest.name;
+    wrap.append(el('div', { className: 'row ask-row' }, el('span', { className: 'meta' }, it.suggest.by === 'text' ? `The text in the picture mentions ${n}.` : `The face looks like ${n}.`),
+      el('button', { className: 'pill', type: 'button', onclick: () => { setPerson(it, n); openItem(it); } }, 'Yes, it is'),
+      el('button', { className: 'pill ghost', type: 'button', onclick: () => { (it.noName ||= []).push(n); delete it.suggest; persist(); suggestFaces(); render(); openItem(it); } }, 'No')));
+  }
+  return wrap;
+}
+// Tags on a picture or link: see them, take one away (a wrong guess), add your own.
+function tagEditorEl(it) {
+  const row = el('div', { className: 'row tag-edit' });
+  const input = el('input', { className: 'taginput', placeholder: '+ tag', maxLength: 80, onkeydown(e) {
+    const t = this.value.trim().toLowerCase(); if (e.key !== 'Enter' || !t) return; e.preventDefault();
+    it.tags = [...new Set([...(it.tags || []), t])]; persist(); render(); paint(); row.querySelector('.taginput').focus();
+  } });
+  input.setAttribute('aria-label', 'Add a tag');
+  const paint = () => row.replaceChildren(...(it.tags || []).map((t) => {
+    const x = el('button', { className: 'x', type: 'button', title: `Remove “${t}”`, onclick: () => { it.tags = it.tags.filter((o) => o !== t); if (t === it.person) delete it.person; persist(); render(); paint(); } }, '\u00d7');
+    x.setAttribute('aria-label', `Remove tag ${t}`); return el('span', { className: 'chip' }, t, x);
+  }), input);
+  paint(); return row;
+}
 function cardEl(it) {
   if (isSealed(it)) return sealedCardEl(it);
   const c = el('div', { className: `card ${it.type}${it.pinned ? ' pinned' : ''}${it.kind === 'highlight' ? ' highlight' : ''}${it.kind === 'palette' ? ' palette' : ''}` });
   if (it.swatch && it.color) c.append(el('div', { className: 'swatch', style: `background:${it.color}` }));
   if (it.image) c.append(coverEl(it));
   const pad = el('div', { className: 'pad' });
+  if (it.type === 'image' && it.title && !/\.(png|jpe?g|webp|gif|heic|avif|bmp)$|^(img|dsc|screenshot|image)[ _-]?\d*$/i.test(it.title.trim())) pad.append(el('div', { className: 'cap' }, clip(it.title, 70))); // a picture's name shows when you hover it, never a file name
   if (sectionOf(it) !== 'inbox') pad.append(secChipEl(it));
-  if (it.type !== 'image' && it.type !== 'quote' && it.title) pad.append(el('h3', {}, it.title));
+  if (it.type !== 'image' && it.type !== 'quote' && it.title) pad.append(el('h3', {}, clip(it.title, 300)));
   const body = it.type === 'note' || it.type === 'quote' ? it.text : it.summary || it.text;
   const strip = it.kind === 'palette' && swatchStripEl(it);
-  if (strip) pad.append(strip); else if (body) pad.append(codeBlockEl(it) || el('p', {}, previewText(body)));
+  if (strip) pad.append(strip); else if (body) pad.append(codeBlockEl(it) || el('p', {}, previewText(clip(body, 1200))));
   const facts = entityFacts(it); if (facts) pad.append(el('div', { className: 'facts-line' }, facts));
-  const src = [it.site || (it.url && new URL(it.url).hostname), it.kind === 'palette' ? '' : it.kind, it.fetching ? 'fetching details…' : ''].filter(Boolean).join(' · ');
+  const src = [it.site || (it.url && new URL(it.url).hostname), it.kind === 'palette' ? '' : it.kind, it.fetching ? (it.fetchFailed ? 'could not load yet, will retry' : 'fetching details…') : it.fetchFailed ? 'could not load this page' : ''].filter(Boolean).join(' · ');
   if (src) pad.append(el('div', { className: 'src' }, src));
   const dc = detectChipsEl(it); if (dc) pad.append(dc);
-  if (it.tags?.length) pad.append(el('div', { className: 'tags' }, it.tags.slice(0, 4).map((t) => el('span', {}, t))));
+  const quiet = quietTags(it); if (quiet.length) pad.append(el('div', { className: 'tags' }, quiet.slice(0, 4).map((t) => el('span', {}, t))));
   c.append(pad);
   c.append(el('button', { className: 'pin', title: 'Pin to the top', onclick: (e) => { e.stopPropagation(); it.pinned = !it.pinned; persist(); render(); } }, '★'));
   const pb = it.kind !== 'palette' && paletteBarEl(it); if (pb) c.append(pb);
@@ -461,10 +519,12 @@ function cardEl(it) {
   return c;
 }
 
+let introPlayed = false;
 function render() {
   cancelAnimationFrame(graphRaf); moreObs?.disconnect();
   renderKeepY = scrollY; // read before the grid is emptied: re-drawing the same view keeps the reading position
   const grid = $('#grid'); grid.replaceChildren(); grid.style.columns = '';
+  if (!introPlayed && live().length) { introPlayed = true; grid.classList.add('entering'); setTimeout(() => grid.classList.remove('entering'), 1400); } // the very first paint only, never on every search
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === state.view));
   const f = $('#filters'); f.replaceChildren();
   $('#trashBtn').classList.toggle('on', state.view === 'trash'); renderBulk();
@@ -492,7 +552,10 @@ function render() {
     f.append(el('span', { className: 'meta', style: 'align-self:center' }, state.color ? 'Closest to your color first' : 'Sorted by color. Pick a color to build a board:'));
     PALETTE.forEach((c) => f.append(el('i', { className: `dot${state.color === c ? ' on' : ''}`, style: `background:${c}`, onclick: () => { state.color = state.color === c ? null : c; syncSwatches(); render(); } })));
   }
-  paginate(visible(), grid); // cards load a page at a time, so a library of any size stays fast
+  const shown = visible();
+  const emptyNote = !shown.length && (state.view === 'top' ? 'Nothing pinned yet. Press ★ on a card to keep it here.' : state.view === 'trash' ? 'The Trash is empty.' : state.view === 'all' && live().length ? 'Nothing matches that. Try fewer words, or check the spelling.' : '');
+  if (emptyNote) grid.append(el('p', { className: 'view-empty' }, emptyNote));
+  paginate(shown, grid); // cards load a page at a time, so a library of any size stays fast
 }
 function highlight(root, q) {
   const words = dateRange(q).rest.split(/\s+/).filter((w) => w.length > 1).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -522,7 +585,7 @@ function closeModal() {
   if (!id || !modal || !canMorph()) return shut();
   modal.style.viewTransitionName = 'capsa-card';
   document.startViewTransition(() => { shut(); const c = $(`#grid>.card[data-id="${CSS.escape(id)}"]`); if (c) c.style.viewTransitionName = 'capsa-card'; })
-    .finished.finally(() => { const c = $(`#grid>.card[data-id="${CSS.escape(id)}"]`); if (c) c.style.viewTransitionName = ''; });
+    .finished.catch(() => {}).finally(() => { const c = $(`#grid>.card[data-id="${CSS.escape(id)}"]`); if (c) c.style.viewTransitionName = ''; });
 }
 // Opening a card grows it into the detail view (and closing shrinks it back) with a spring, using the browser's own
 // View Transitions. Without them, or with reduced motion switched on, cards simply open.
@@ -535,10 +598,10 @@ function openWithMorph(it, card) {
     card.style.viewTransitionName = '';
     openItem(it);
     const m = $('#overlay').firstElementChild; if (m && !$('#overlay').hidden) { m.style.viewTransitionName = 'capsa-card'; morphId = it.id; }
-  }).finished.finally(() => { const m = $('#overlay').firstElementChild; if (m) m.style.viewTransitionName = ''; });
+  }).finished.catch(() => {}).finally(() => { const m = $('#overlay').firstElementChild; if (m) m.style.viewTransitionName = ''; }); // a second transition starting skips the first: that is fine, not an error
 }
 function openOverlay(modal) {
-  const ov = $('#overlay'); ov.hidden = false; ov.replaceChildren(modal);
+  const ov = $('#overlay'); ov.hidden = false; ov.replaceChildren(modal, el('button', { className: 'ov-close', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close', onclick: () => closeModal() }, '\u00d7'));
   ov.onclick = (e) => { if (e.target === ov) closeModal(); };
 }
 function openItem(it) {
@@ -555,7 +618,8 @@ function openItem(it) {
     if (it.text) side.append(el('p', {}, it.text));
     { const en = entityEl(it); if (en) side.append(en); }
     { const dp = detectedPanel(it); if (dp) side.append(dp); }
-    side.append(sectionPicker(it));
+    if (it.type === 'image') side.append(whoEl(it));
+    side.append(sectionPicker(it), tagEditorEl(it));
     if (typeof collectionsEl === 'function') { const cs = collectionsEl(it); if (cs) side.append(cs); }
     const rel = relatedEl(it); if (rel) side.append(rel);
     const row = el('div', { className: 'row' });
@@ -566,7 +630,7 @@ function openItem(it) {
     if (it.type === 'link') row.append(el('button', { className: 'pill ghost', onclick: () => changePicture(it) }, it.image ? 'Change picture' : 'Add picture'));
     if (it.color) row.append(el('button', { className: 'pill ghost', onclick: () => { state.color = it.color; state.view = 'moodboard'; closeModal(); syncSwatches(); } }, 'Moodboard'));
     if (settings.hasKey) row.append(el('button', { className: 'pill ghost', onclick: async () => { toast('Enhancing…'); await enhance(it); openItem(it); } }, '✨ Enhance'));
-    row.append(el('button', { className: 'pill ghost', onclick: () => { trashItem(it); closeModal(); } }, 'Delete'));
+    row.append(el('button', { className: 'pill ghost danger', title: 'Move to Trash (you can restore it)', onclick: () => { trashItem(it); closeModal(); } }, 'Delete'));
     side.append(row);
   } else {
     const title = el('input', { className: 't', placeholder: 'Title', value: it.title || '' });
@@ -590,7 +654,7 @@ function openItem(it) {
     area.classList.toggle('mono', itemCode(it).isCode);
     const row = el('div', { className: 'row' }, el('button', { className: 'pill', onclick: closeModal }, 'Done'));
     if (settings.hasKey) row.append(el('button', { className: 'pill ghost', onclick: async () => { toast('Enhancing…'); await enhance(it); paintTags(); } }, '✨ Suggest tags'));
-    row.append(el('button', { className: 'pill ghost', onclick: () => { trashItem(it); closeModal(); } }, 'Delete'));
+    row.append(el('button', { className: 'pill ghost danger', title: 'Move to Trash (you can restore it)', onclick: () => { trashItem(it); closeModal(); } }, 'Delete'));
     const pv = el('div', { className: 'md' }); pv.hidden = true;
     pv.onclick = (e) => {
       const cb = e.target.closest('input[data-line]');
@@ -619,7 +683,7 @@ function setNoteFont(k) { try { localStorage.setItem('noteFont', k); } catch { /
 document.documentElement.dataset.notefont = noteFont();
 async function openSettings() {
   const aiSt = await window.mind.aiStatus().catch(() => null);
-  const AI_OPTS = [['auto', 'Automatic: local if available, otherwise my key, otherwise off'], ['ollama', 'Local model (Ollama)'], ['anthropic', 'Claude (my API key)'], ['off', 'Off']];
+  const AI_OPTS = [['auto', 'Automatic (local first)'], ['ollama', 'Local model (Ollama)'], ['anthropic', 'Claude (my API key)'], ['off', 'Off']];
   const aiRow = el('div', { className: 'row' },
     el('select', { className: 'field', style: 'width:auto', onchange: async function () { await window.mind.aiSetProvider({ provider: this.value }); toast('Saved'); } },
       AI_OPTS.map(([k, label]) => el('option', { value: k, selected: (aiSt?.provider || 'auto') === k }, label))),
@@ -628,6 +692,13 @@ async function openSettings() {
   const st = await window.mind.getStats();
   const statText = `${st.total.toLocaleString()} items (${Object.entries(st.byType).map(([t, n]) => `${n.toLocaleString()} ${t}${n === 1 ? '' : 's'}`).join(', ') || 'none yet'}), ${st.media.files.toLocaleString()} image files, ${fmtBytes(st.dbBytes + st.media.bytes)} on disk`;
   const objBox = el('input', { type: 'checkbox', checked: objectsEnabled(), onchange() { try { localStorage.setItem('objects', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } if (this.checked) detectQueue(); } });
+  const faceBox = el('input', { type: 'checkbox', checked: faceMatchOn(), onchange() { try { localStorage.setItem('faces', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } humanP = null; if (this.checked) { detectQueue(); } else render(); } });
+  const faceAutoBox = el('input', { type: 'checkbox', checked: faceAutoOn(), onchange() { try { localStorage.setItem('facesAuto', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } if (this.checked && !faceMatchOn()) { this.checked = false; try { localStorage.setItem('facesAuto', 'off'); } catch { /* storage unavailable */ } toast('Switch on name suggestions first'); return; } suggestFaces(); } });
+  let sure = 0;
+  const forgetBtn = el('button', { className: 'pill ghost danger', type: 'button', onclick() {
+    if (!sure) { this.textContent = 'Click again to delete'; sure = setTimeout(() => { sure = 0; this.textContent = 'Forget all face data'; }, 4000); return; }
+    clearTimeout(sure); sure = 0; const n = forgetFaces(); faceBox.checked = false; faceAutoBox.checked = false; this.textContent = 'Forget all face data'; toast(n ? `Face data deleted from ${n} picture${n === 1 ? '' : 's'}` : 'There was no face data');
+  } }, 'Forget all face data');
   const ocrBox = el('input', { type: 'checkbox', checked: ocrEnabled(), onchange() { try { localStorage.setItem('ocr', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } if (this.checked) detectQueue(); } });
   const smartBox = el('input', { type: 'checkbox', checked: smartEnabled(), onchange() { try { localStorage.setItem('smart', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } if (this.checked) { smartQueue(); } else { aiBroken['worker.js'] = false; for (const f of Object.keys(aiWorkers)) aiWorkers[f].stop(); } } });
   const keyIn = el('input', { className: 'field', type: 'password', placeholder: settings.hasKey ? 'Key saved. Paste a new one to replace it' : 'Anthropic API key (optional)' });
@@ -652,6 +723,11 @@ async function openSettings() {
     sec('Note typeface', el('p', { className: 'meta' }, 'The font your notes are written and shown in.'),
       el('div', { className: 'row' }, ...NOTE_FONTS.map(([k, label, fam]) => el('button', { className: `pill${noteFont() === k ? '' : ' ghost'}`, style: `font-family:${fam}`, onclick() { setNoteFont(k); reopen(); } }, label)))),
     sec('Image detection', el('p', { className: 'meta' }, 'Capsa works out what kind of picture each image is, pulls out its colors, finds similar images, and can read any text inside. All of it happens on this computer; nothing is uploaded.'),
+      el('div', { className: 'row' }, el('label', { className: 'row' }, faceBox, ' Suggest names for faces and captions you have already named')),
+      el('p', { className: 'meta' }, 'Capsa never decides who someone is. Name a person on a picture once, and it can suggest that name on other pictures with the same face, or where the picture\'s own words mention it, which you confirm or reject. It runs only on this computer. Each face is saved as a list of numbers (not a picture) with your library, so it is also in backups and sync. Needs the option below.'),
+      el('div', { className: 'row' }, el('label', { className: 'row' }, faceAutoBox, ' Name a picture by itself when the face is a very close match')),
+      el('p', { className: 'meta' }, 'A picture named this way says so and has a Wrong button. It never teaches Capsa a name, so one mistake cannot spread. Wrong matches are possible, so this is off unless you turn it on.'),
+      el('div', { className: 'row' }, forgetBtn),
       el('div', { className: 'row' }, el('label', { className: 'row' }, objBox, ' Find people, faces and objects in images (counts only, nobody is identified)'),
         el('label', { className: 'row' }, ocrBox, ' Read text inside images (uses some CPU in the background)'), el('label', { className: 'row' }, smartBox, ' Smart search: find photos by what is in them, and forgive typos (learns your library in the background; needs about 300 MB of memory while it works)'), el('div', { className: 'hint' }, `Learned ${db.items.filter((i) => !i.trashed && vecOk(i)).length.toLocaleString()} of ${db.items.filter((i) => !i.trashed).length.toLocaleString()} items. Everything stays on this computer.`), btn('Re-scan everything', () => { closeModal(); rescanAll(); }))),
     sec('Quick save',el('p', { className: 'meta' }, 'Press Ctrl/⌘ + Shift + M anywhere to save whatever is on your clipboard (text, link or image).')),
@@ -710,6 +786,8 @@ addEventListener('keydown', (e) => {
 let blankNote = null;
 function newNote() { const it = saveNote('', ''); openItem(it); blankNote = it; }
 $('#newNote').onclick = newNote;
+$('#emptyNote').onclick = newNote;
+$('#emptyPics').onclick = () => { const inp = el('input', { type: 'file', accept: 'image/*', multiple: true }); inp.onchange = async () => { for (const f of inp.files) await saveImage(f); }; inp.click(); };
 $('#settingsBtn').onclick = openSettings;
 $('#selectBtn').onclick = () => setSelectMode(!state.select);
 $('#trashBtn').onclick = () => { state = { ...state, view: state.view === 'trash' ? 'all' : 'trash', tag: null, space: null, type: null, select: null }; render(); };

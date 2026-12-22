@@ -6,12 +6,14 @@
 @font-face{font-family:"Nunito Sans";font-weight:600;font-display:block;src:url(fonts/nunito-sans-latin-600-normal.woff2)}
 
 :root{ /* design tokens in OKLCH (perceptually even lightness); same colours as before */
-  --bg:oklch(98.5% 0.003 264.5); --card:oklch(100% 0 0); --text:oklch(0% 0 0); --muted:oklch(59.6% 0.011 267.3); --line:oklch(91.3% 0 0);
+  --bg:oklch(97.4% 0.011 85); --card:oklch(99.3% 0.005 85); --text:oklch(15% 0.01 40); --muted:oklch(55% 0.014 60); --line:oklch(89.5% 0.012 85);
   --accent:oklch(48.7% 0.184 23.8); --accent-soft:oklch(94.2% 0.023 11.0); --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
   --r:20px; --head:"Nunito Sans","Avenir Next",Avenir,sans-serif; --body:"Inter",system-ui,sans-serif;
 }
+:root{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
 :root[data-theme=dark]{
-  --bg:oklch(18.2% 0.004 264.5); --card:oklch(22.2% 0.006 271.1); --text:oklch(96.4% 0 0); --muted:oklch(65.3% 0.011 267.3); --line:oklch(29.7% 0.008 264.4);
+  --bg:oklch(17.4% 0.007 25); --card:oklch(21.4% 0.009 25); --text:oklch(96.2% 0.006 80); --muted:oklch(67% 0.014 55); --line:oklch(29.5% 0.011 25);
   --accent:oklch(61.3% 0.183 19.8); --accent-soft:oklch(25.8% 0.055 14.7); --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 24px rgba(0,0,0,.35);
 }
 *{box-sizing:border-box;margin:0}
@@ -57,8 +59,8 @@ kbd{border:1px solid var(--line);border-radius:6px;padding:0 6px}
 .card .cover-box img.cover.broken{display:none}
 @media (prefers-reduced-motion:reduce){.card .cover-box img.cover{transition:none}}
 .card .pad{padding:16px 18px 18px}
-.card h3{font:600 16px/1.3 var(--head);margin-bottom:6px}
-.card p{color:var(--muted);font-size:13px;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.card h3{font:600 16px/1.3 var(--head);margin-bottom:6px;overflow-wrap:anywhere}
+.card p{color:var(--muted);font-size:13px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .card.note .pad p{color:var(--text);font-size:15px;-webkit-line-clamp:12;white-space:pre-wrap}
 .card .src{font-size:11px;color:var(--muted);margin-top:10px;text-transform:uppercase;letter-spacing:.06em}
 .card .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
@@ -302,6 +304,8 @@ body.selecting #toast{bottom:92px}
 #searchwrap{min-width:110px;flex-shrink:1}
 #actions{flex-shrink:0}
 @media(max-width:1000px){#top{gap:10px;padding-left:16px;padding-right:150px}#nav button{padding:6px 10px}#actions{gap:6px}}
+/* Too narrow for one row: the tabs get a row of their own, so none of them ends up behind the search box. */
+@media(max-width:1080px){#top{height:auto;min-height:64px;flex-wrap:wrap;row-gap:8px;padding-top:10px;padding-bottom:10px}#nav{order:1;flex:none}#searchwrap{order:2;flex:1 1 200px;min-width:200px;max-width:none;margin:0}#actions{order:3;margin-left:auto}}
 
 /* ---------- detections ---------- */
 .thumb{position:relative;display:block}
@@ -344,9 +348,21 @@ details.ocr pre{white-space:pre-wrap;font:400 12.5px/1.55 ui-monospace,Consolas,
 .pv-bar{display:flex;align-items:center;gap:8px;padding:10px 160px 10px 16px;border-bottom:1px solid var(--line);background:var(--card);flex-wrap:nowrap;-webkit-app-region:drag}
 .pv-bar>*{-webkit-app-region:no-drag}
 .pv-title{font:italic 400 24px var(--display);max-width:26vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 8px}
-#pdfview .pv-title{min-width:90px;flex-shrink:1}
+#pdfview .pv-title{flex-shrink:1}
 #pdfview .pv-bar{gap:6px;padding-right:150px}
 #pdfview .pv-find{min-width:110px;flex-shrink:1}
+/* The reader's bar never lets two buttons sit on top of each other. It has three blocks (pages and zoom, marking tools, search). Buttons keep their size, the title and the search box give way,
+   and when the window is too narrow for all three the last blocks move down to a second row whole. */
+#pdfview .pv-bar{flex-wrap:wrap;row-gap:6px;column-gap:14px}
+.pv-grp{display:flex;align-items:center;gap:4px;min-width:0}
+.pv-grp>*{flex-shrink:0}
+.pv-nav{flex:0 1 auto}
+.pv-nav>.pv-title{flex:1 1 90px;min-width:60px}
+.pv-tools{flex:0 0 auto}
+.pv-search{flex:1 1 190px;min-width:172px}
+.pv-search>.pv-count{min-width:0}
+.pv-search>.pv-find{flex:1 1 90px;min-width:90px;max-width:none}
+#pdfview .pv-btn{min-width:34px;padding:0 10px}
 .pv-btn{min-width:36px;height:34px;padding:0 12px;border-radius:99px;border:1px solid var(--line);font:600 15px var(--head);white-space:nowrap}
 .pv-btn:hover{border-color:var(--accent);color:var(--accent)}
 .pv-num{width:58px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);text-align:center;font:inherit;outline:0}
@@ -486,3 +502,98 @@ details.ocr pre{white-space:pre-wrap;font:400 12.5px/1.55 ui-monospace,Consolas,
 .linkpop .lp{padding:6px 10px;border-radius:7px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .linkpop .lp.on{background:var(--accent-soft);color:var(--accent)}
 .linkpop .lp.new{color:var(--muted);font-style:italic}
+
+/* ---- interface polish ---- */
+.ov-close{position:fixed;top:18px;right:22px;z-index:60;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--text);font:400 26px/1 var(--body);cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
+.ov-close:hover{background:var(--accent-soft)}
+.pill.danger{margin-left:auto;border-color:transparent;color:var(--accent)!important}
+.pill.danger:hover{background:var(--accent-soft)}
+#dock[hidden]{display:none!important}
+#dock.none{display:flex;align-items:center;gap:12px;padding:2px 12px}
+#dock.none .dock-row{min-height:0;padding:0}
+#empty{padding:6vh 20px 4vh}
+#empty h1{font-size:clamp(44px,6.5vw,88px)}
+#empty p{font-size:23px}
+.empty-actions{display:flex;gap:10px;justify-content:center;margin-top:26px}
+
+/* =====================================================================
+   Gallery at night: warm ink and paper, soft depth, slow motion
+   ===================================================================== */
+:root{
+  --edge:color-mix(in oklab,var(--text) 8%,transparent);
+  --rest:0 1px 2px rgba(40,20,10,.08),0 12px 28px -14px rgba(40,20,10,.22);
+  --glow:color-mix(in oklab,var(--accent) 30%,transparent);
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+:root[data-theme=dark]{--edge:color-mix(in oklab,var(--text) 9%,transparent);--rest:0 1px 2px rgba(0,0,0,.4),0 16px 34px -16px rgba(0,0,0,.7);--glow:color-mix(in oklab,var(--accent) 42%,transparent)}
+::selection{background:var(--accent);color:#fff}
+
+/* atmosphere: a faint red glow in the corners and a veil of paper grain */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(70vmax 46vmax at 6% -12%,color-mix(in oklab,var(--accent) 15%,transparent),transparent 62%),
+             radial-gradient(54vmax 40vmax at 104% -6%,color-mix(in oklab,var(--accent) 8%,transparent),transparent 64%)}
+body::after{content:"";position:fixed;inset:0;z-index:90;pointer-events:none;opacity:.045;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .9 0'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>")}
+
+/* cards feel like mounted prints */
+.card{border:1px solid var(--edge);box-shadow:inset 0 1px 0 color-mix(in oklab,#fff 5%,transparent),var(--rest);
+  transition:transform .45s var(--ease),box-shadow .45s var(--ease),border-color .45s var(--ease)}
+.card:hover{transform:translateY(-5px);border-color:color-mix(in oklab,var(--accent) 45%,var(--edge));
+  box-shadow:inset 0 1px 0 color-mix(in oklab,#fff 6%,transparent),var(--rest),0 24px 48px -18px var(--glow)}
+.card .cover-box img.cover{transition:opacity .4s ease,transform 1.4s var(--ease)}
+.card:hover .cover-box img.cover{transform:scale(1.045)}
+/* a picture stands alone: its caption and details rise over it on hover or focus */
+.card.image .pad{position:absolute;left:0;right:0;bottom:0;max-height:72%;overflow:hidden;padding:46px 16px 14px;color:#fff;
+  background:linear-gradient(to top,rgba(12,5,5,.88) 40%,transparent);opacity:0;transform:translateY(10px);pointer-events:none;
+  transition:opacity .45s var(--ease),transform .45s var(--ease)}
+.card.image:hover .pad,.card.image:focus-visible .pad,.card.image:focus-within .pad{opacity:1;transform:none}
+.card.image .cap{font:italic 400 23px/1.1 var(--display);margin-bottom:10px}
+.card.image .pad p{color:rgba(255,255,255,.82)}
+.card.image .pad .src{color:#ffb4ba}
+.card.image .pad .tags span{background:rgba(255,255,255,.16);color:#fff}
+.card.image .bar{position:relative;z-index:1}
+
+/* the first paint: cards rise in one after another */
+@keyframes capsaRise{from{opacity:0;transform:translateY(22px) scale(.985)}to{opacity:1;transform:none}}
+#grid.entering>.card{animation:capsaRise .7s var(--ease) both;animation-delay:calc(var(--i,0)*45ms)}
+
+/* the top bar: a hairline of glass, and a more editorial navigation */
+#top{border-bottom:1px solid var(--edge)}
+#nav button{font:400 19px/1 var(--display);letter-spacing:.005em;padding:7px 14px}
+#nav button.on{font-style:italic}
+#search{box-shadow:inset 0 1px 2px color-mix(in oklab,#000 18%,transparent)}
+#search:focus{box-shadow:0 0 0 4px var(--accent-soft),0 10px 34px -12px var(--glow)}
+.pill:not(.ghost){box-shadow:0 8px 22px -10px var(--glow);transition:transform .25s var(--ease),box-shadow .25s var(--ease)}
+.pill:not(.ghost):hover{transform:translateY(-1px);box-shadow:0 12px 26px -10px var(--glow)}
+.modal{border:1px solid var(--edge)}
+
+/* the empty library: three ghost cards drift behind the words */
+#empty{position:relative;overflow:hidden}
+#empty>*:not(.empty-art){position:relative;z-index:1}
+.empty-art i{position:absolute;display:block;width:clamp(110px,13vw,190px);aspect-ratio:3/4;border-radius:22px;border:1px solid var(--edge);
+  background:linear-gradient(160deg,color-mix(in oklab,var(--accent) 16%,transparent),color-mix(in oklab,var(--card) 60%,transparent));
+  box-shadow:var(--rest);opacity:.8;animation:capsaFloat 11s ease-in-out infinite alternate}
+.empty-art i:nth-child(1){left:7%;top:20%;transform:rotate(-9deg)}
+.empty-art i:nth-child(2){right:8%;top:12%;transform:rotate(7deg);animation-delay:-4s}
+.empty-art i:nth-child(3){right:6%;bottom:9%;width:clamp(80px,9vw,130px);transform:rotate(-4deg);animation-delay:-7s;opacity:.55}
+@keyframes capsaFloat{from{translate:0 0}to{translate:0 -16px}}
+@media(max-width:900px){.empty-art{display:none}}
+@media (prefers-reduced-motion:reduce){
+  #grid.entering>.card,.empty-art i{animation:none}
+  .card,.card:hover,.card:hover .cover-box img.cover{transform:none;transition:none}
+  .card.image .pad{transition:none}
+}
+
+/* an empty view says so (after a beat, so a quick search result never flashes it) */
+.view-empty{column-span:all;grid-column:1/-1;text-align:center;padding:12vh 20px;color:var(--muted);font:italic 400 28px/1.25 var(--display);animation:capsaSoftIn .6s ease .7s both}
+@keyframes capsaSoftIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.view-empty{animation:none}}
+
+/* naming the person in a picture */
+.who-row{margin:6px 0;display:flex;align-items:center;gap:10px}.who-row .who{flex:1;font-style:italic}
+.dchip.who{font-style:normal;font-weight:600}
+.tag-edit .chip{display:inline-flex;align-items:center;gap:6px}.tag-edit .chip .x{all:unset;cursor:pointer;opacity:.5;font-size:15px;line-height:1;padding:0 2px;border-radius:50%}.tag-edit .chip .x:hover,.tag-edit .chip .x:focus-visible{opacity:1;outline:2px solid var(--accent);outline-offset:1px}
+/* a name suggested for a face: always a question, never applied on its own */
+.dchip.ask{all:unset;box-sizing:border-box;cursor:pointer;font:500 17px/1.4 var(--hand);color:var(--accent);padding:0 10px;border-radius:99px;border:1px dashed var(--accent);pointer-events:auto}
+.dchip.ask:hover,.dchip.ask:focus-visible{background:var(--accent-soft);outline:2px solid var(--accent);outline-offset:1px}
+.ask-row{align-items:center;gap:8px;margin:2px 0 8px}

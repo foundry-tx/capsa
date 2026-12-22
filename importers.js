@@ -5,6 +5,7 @@ const path = require('path');
 const IMG_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp']);
 const NOTE_EXT = new Set(['md', 'markdown', 'txt']);
 const { decode } = require('./html-meta');
+const { tooBig } = require('./media');
 
 const MAX_NOTE = 5e6, MAX_IMAGE = 40e6, MAX_BOOKMARKS = 100e6, MAX_FILES = 200000;
 
@@ -66,7 +67,7 @@ function scan(paths, media) {
     const ext = path.extname(p).slice(1).toLowerCase(), name = path.basename(p, path.extname(p));
     try {
       if (NOTE_EXT.has(ext)) { if (st.size > MAX_NOTE) res.skipped.push({ name: path.basename(p), why: 'too large for a note' }); else res.notes.push({ title: name, text: fs.readFileSync(p, 'utf8'), created: st.mtimeMs }); }
-      else if (IMG_EXT.has(ext)) { if (st.size > MAX_IMAGE) res.skipped.push({ name: path.basename(p), why: 'picture too large' }); else res.images.push({ title: name, image: media.put(fs.readFileSync(p), ext === 'jpeg' ? 'jpg' : ext), created: st.mtimeMs }); }
+      else if (IMG_EXT.has(ext)) { if (st.size > MAX_IMAGE) res.skipped.push({ name: path.basename(p), why: 'picture too large' }); else { const buf = fs.readFileSync(p), big = tooBig(buf); if (big) res.skipped.push({ name: path.basename(p), why: `picture too large (${big.w} x ${big.h} pixels)` }); else res.images.push({ title: name, image: media.put(buf, ext === 'jpeg' ? 'jpg' : ext), created: st.mtimeMs }); } }
       else if (ext === 'pdf') res.pdfs.push({ path: p, name: path.basename(p), created: st.mtimeMs });
       else if (ext === 'html' || ext === 'htm') {
         if (st.size > MAX_BOOKMARKS) { res.skipped.push({ name: path.basename(p), why: 'too large' }); continue; }

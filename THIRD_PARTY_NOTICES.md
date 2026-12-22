@@ -15,6 +15,7 @@ Their full license texts are in the [`licenses/`](licenses) folder and are shipp
 | `@tesseract.js-data/eng` | English OCR language data | MIT (as declared by the package) | package metadata |
 | [Human](https://github.com/vladmandic/human) | Detecting people and objects in pictures | MIT | [human-MIT](licenses/human-MIT.txt) |
 | `@vladmandic/human-models` (BlazeFace, CenterNet) | Models for the above | MIT (as declared by the package) | [human-models-MIT](licenses/human-models-MIT.txt) |
+| FaceRes (from [vladmandic/human-models](https://github.com/vladmandic/human-models), made from the HSE_FaceRec_tf model) | Optional: telling whether two faces look alike, to suggest a name you gave before. Off until switched on in Settings | MIT for the repository. The upstream model's own licence still needs checking, see below | [human-models-MIT](licenses/human-models-MIT.txt) |
 | [transformers.js](https://github.com/huggingface/transformers.js) | Runs the smart-search models in the window (`renderer/vendor/ai`) | Apache-2.0 | [transformers.js-Apache-2.0](licenses/transformers.js-Apache-2.0.txt) |
 | [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) | Runs the models (WebAssembly) | MIT | [onnxruntime-web-MIT](licenses/onnxruntime-web-MIT.txt) |
 | [SigLIP base patch16-224](https://huggingface.co/google/siglip-base-patch16-224) (Google; quantized ONNX conversion by Xenova) | Understanding pictures and short phrases | Apache-2.0 | [siglip-Apache-2.0](licenses/siglip-Apache-2.0.txt) |
@@ -34,6 +35,9 @@ as long as the license text travels with the fonts, which is why it is included 
 
 - The face and object **model files** (`renderer/vendor/human/models`) are declared MIT by the npm package. Confirm the
   upstream licenses of the BlazeFace and CenterNet models themselves.
+- **FaceRes** (`faceres.json`, `faceres.bin`, 7 MB) comes from the `vladmandic/human-models` repository (MIT, commit `a4bcf70`), which says it was
+  generated from `HSE-asavchenko/HSE_FaceRec_tf`. Confirm that project's licence and the licence of the data it was trained on before a public release.
+  Face matching uses it only when the user switches it on.
 - The English OCR language data is declared MIT by its package. Confirm against the upstream Tesseract data license.
 - **Smart-search model files** are downloaded by `npm run models`, not stored in git. Confirm each model's license on its own page
   (SigLIP: Apache-2.0, MiniLM: Apache-2.0, PP-OCRv4: Apache-2.0) and note that the training data of SigLIP and MiniLM is not covered by those licenses.

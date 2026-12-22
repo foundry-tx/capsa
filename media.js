@@ -9,10 +9,58 @@ const MIME = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
 MIME.pdf = 'application/pdf'; // PDFs live here too (same content-hash naming), but are never treated as images
 const PREFIX = 'mind-media://f/';
 
+// A picture's size in pixels, read from its first bytes only (nothing is decoded). null when the format is not one of these.
+// Opening a picture costs about 4 bytes per pixel, so a small file can still need gigabytes: a 279 KB PNG of 16,000 x 16,000 needs about 1 GB,
+// enough to kill the window on a normal computer. Pictures above MAX_PIXELS are refused before anything tries to open them.
+const MAX_PIXELS = 150e6; // about 12,000 x 12,000: bigger than any camera makes, and about 600 MB to open
+function imageSize(b) {
+  try {
+    if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47 && b.toString('latin1', 12, 16) === 'IHDR') return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+    if (b.length > 10 && b.toString('latin1', 0, 3) === 'GIF') return { w: b.readUInt16LE(6), h: b.readUInt16LE(8) };
+    if (b.length > 26 && b[0] === 0x42 && b[1] === 0x4d) return { w: Math.abs(b.readInt32LE(18)), h: Math.abs(b.readInt32LE(22)) };
+    if (b.length > 30 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') {
+      const kind = b.toString('latin1', 12, 16);
+      if (kind === 'VP8X') return { w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
+      if (kind === 'VP8L') { const v = b.readUInt32LE(21); return { w: 1 + (v & 0x3fff), h: 1 + ((v >> 14) & 0x3fff) }; }
+      if (kind === 'VP8 ') return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+      return null;
+    }
+    if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) { // JPEG: walk the segments to the frame header
+      let i = 2;
+      while (i + 9 < b.length) {
+        if (b[i] !== 0xff) { i++; continue; }
+        const m = b[i + 1];
+        if (m === 0xff) { i++; continue; }
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
+        if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+        i += 2 + b.readUInt16BE(i + 2);
+      }
+    }
+  } catch { /* a cut-off header: size unknown */ }
+  return null;
+}
+const tooBig = (buf) => { const s = imageSize(buf); return s && s.w * s.h > MAX_PIXELS ? s : null; };
+
+// Shown in place of a stored picture that is too large to open (one that got in before this limit existed, or arrived by sync or a backup).
+const TOO_BIG_SVG = (s) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#2a2523"/><text x="200" y="140" fill="#d9cfc7" font-family="Georgia,serif" font-style="italic" font-size="22" text-anchor="middle">Too large to show</text><text x="200" y="175" fill="#9a8f87" font-family="sans-serif" font-size="15" text-anchor="middle">${s.w} x ${s.h} pixels. The file is kept.</text></svg>`;
+
 class Media {
-  constructor(dir) { this.dir = dir; fs.mkdirSync(dir, { recursive: true }); }
+  constructor(dir) { this.dir = dir; this.bigCache = new Map(); fs.mkdirSync(dir, { recursive: true }); }
+
+  // {w, h} when a stored picture is above the limit, else null. Reads the first 256 KB only. Files are named after their content,
+  // so a name always means the same picture and the answer can be remembered.
+  oversize(name) {
+    if (this.bigCache.has(name)) return this.bigCache.get(name);
+    let r = null;
+    try {
+      const file = this.path(name);
+      if (file && !/\.(pdf|svg)$/i.test(file)) { const fd = fs.openSync(file, 'r'); try { const buf = Buffer.alloc(262144), n = fs.readSync(fd, buf, 0, buf.length, 0); r = tooBig(buf.subarray(0, n)); } finally { fs.closeSync(fd); } }
+    } catch { /* unreadable: treated as normal, the open itself will fail the usual way */ }
+    this.bigCache.set(name, r); return r;
+  }
 
   put(buf, ext) {
+    if (ext !== 'pdf') { const big = tooBig(buf); if (big) { const e = new Error(`picture too large (${big.w} x ${big.h})`); e.tooBig = big; throw e; } }
     const name = `${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 40)}.${ext}`;
     const file = path.join(this.dir, name);
     let ok = false; try { ok = fs.statSync(file).size === buf.length; } catch { /* not stored yet */ }
@@ -85,4 +133,4 @@ class Media {
   }
 }
 
-module.exports = { Media, EXT, MIME, PREFIX };
+module.exports = { Media, EXT, MIME, PREFIX, imageSize, tooBig, MAX_PIXELS, TOO_BIG_SVG };

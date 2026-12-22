@@ -12,9 +12,9 @@ const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const LIMITS = { text: 30e6, ocr: 10e6, pdfText: 60e6, article: 3e6, summary: 1e5, memo: 5e6, title: 5000, url: 8000, image: 45e6 };
 const LIMIT_DEFAULT = 4000;
 const STRING_FIELDS = ['title', 'text', 'url', 'image', 'summary', 'memo', 'ocr', 'pdfText', 'article', 'site', 'author', 'published', 'kind', 'section', 'imageKind', 'pdfKind', 'isbn', 'localPath'];
-const NUMBER_FIELDS = ['width', 'height', 'readMin', 'remindAt', 'unlockAt', 'seen', 'later', 'readDone']; // later / readDone are timestamps
+const NUMBER_FIELDS = ['width', 'height', 'readMin', 'remindAt', 'unlockAt', 'seen', 'later', 'readDone', 'people', 'faces', 'objChecked']; // later / readDone are timestamps
 const BOOL_FIELDS = ['pinned', 'trashed', 'archived', 'opened'];
-const ARRAY_FIELDS = ['tags', 'manualTags', 'palette', 'textColors', 'people', 'objects', 'qr', 'faces', 'boxes'];
+const ARRAY_FIELDS = ['tags', 'manualTags', 'palette', 'textColors', 'objects', 'qr', 'boxes']; // people and faces are counts (numbers), not lists
 
 const clampNum = (v, lo, hi) => (Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 const toNum = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
@@ -56,6 +56,7 @@ function sanitizeItem(raw, opts = {}) {
     if (it[k].length > lim) { if (k === 'image' || k === 'url') delete it[k]; else it[k] = it[k].slice(0, lim); }
   }
   for (const k of NUMBER_FIELDS) if (k in it) { const n = toNum(it[k]); if (Number.isFinite(n)) it[k] = n; else delete it[k]; }
+  for (const k of ['people', 'faces']) if (k in it) { if (Number.isInteger(it[k]) && it[k] >= 0 && it[k] <= 1000) continue; delete it[k]; } // a count; the lists some older files held are dropped and found again
   for (const k of BOOL_FIELDS) if (k in it) it[k] = !!it[k];
 
   // arrays: always real arrays; tags are short strings
@@ -64,10 +65,19 @@ function sanitizeItem(raw, opts = {}) {
     if (Array.isArray(it[k])) it[k] = [...new Set(it[k].filter((t) => typeof t === 'string').map((t) => t.trim().slice(0, 80)).filter(Boolean))].slice(0, 200);
   }
   if (!Array.isArray(it.tags)) it.tags = [];
-  for (const k of ['people', 'objects', 'qr', 'faces', 'boxes', 'textColors']) if (Array.isArray(it[k]) && !smallJson(it[k], 100000)) delete it[k];
+  for (const k of ['objects', 'qr', 'boxes', 'textColors']) if (Array.isArray(it[k]) && !smallJson(it[k], 100000)) delete it[k];
   // A palette is a list of { hex, pct } (older files may hold plain "#hex" strings): keep both, drop anything else.
   const HEX = /^#[0-9a-f]{3,8}$/i;
   if (Array.isArray(it.palette)) it.palette = it.palette.filter((c) => (typeof c === 'string' && HEX.test(c)) || (c && typeof c === 'object' && typeof c.hex === 'string' && HEX.test(c.hex) && (c.pct === undefined || Number.isFinite(c.pct)))).slice(0, 12);
+  // Face data (only when the person switched matching on): up to 12 faces, each a box and a 1,024-number list stored as base64; a suggested name; names the person said no to.
+  if ('faceVecs' in it) {
+    const ok = (v) => isObj(v) && Array.isArray(v.b) && v.b.length === 4 && v.b.every((n) => Number.isFinite(n) && n >= -1 && n <= 2) && typeof v.e === 'string' && v.e.length === 1368 && /^[A-Za-z0-9+/]+={0,2}$/.test(v.e);
+    it.faceVecs = Array.isArray(it.faceVecs) ? it.faceVecs.filter(ok).slice(0, 12).map((v) => ({ b: v.b, e: v.e })) : [];
+  }
+  if ('suggest' in it) { const s = it.suggest; if (isObj(s) && typeof s.name === 'string' && s.name.trim() && Number.isFinite(s.s)) { it.suggest = { name: s.name.trim().slice(0, 80), s: Math.max(0, Math.min(1, s.s)) }; if (s.by === 'text') it.suggest.by = 'text'; } else delete it.suggest; }
+  if ('personAuto' in it && (it.personAuto !== 1 || typeof it.person !== 'string' || !it.person)) delete it.personAuto;
+  if ('noName' in it) { it.noName = Array.isArray(it.noName) ? it.noName.filter((n) => typeof n === 'string' && n.trim()).map((n) => n.trim().slice(0, 80)).slice(0, 50) : []; if (!it.noName.length) delete it.noName; }
+  if ('faceDone' in it) { if (it.faceDone !== 1) delete it.faceDone; }
   if (it.color != null && !(typeof it.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(it.color))) it.color = null;
 
   // links and images: only safe schemes; a remote image (a tracking pixel in a shared file) is dropped unless allowed

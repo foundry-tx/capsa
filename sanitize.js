@@ -74,7 +74,8 @@ function sanitizeItem(raw, opts = {}) {
     const ok = (v) => isObj(v) && Array.isArray(v.b) && v.b.length === 4 && v.b.every((n) => Number.isFinite(n) && n >= -1 && n <= 2) && typeof v.e === 'string' && v.e.length === 1368 && /^[A-Za-z0-9+/]+={0,2}$/.test(v.e);
     it.faceVecs = Array.isArray(it.faceVecs) ? it.faceVecs.filter(ok).slice(0, 12).map((v) => ({ b: v.b, e: v.e })) : [];
   }
-  if ('suggest' in it) { const s = it.suggest; if (isObj(s) && typeof s.name === 'string' && s.name.trim() && Number.isFinite(s.s)) it.suggest = { name: s.name.trim().slice(0, 80), s: Math.max(0, Math.min(1, s.s)) }; else delete it.suggest; }
+  if ('suggest' in it) { const s = it.suggest; if (isObj(s) && typeof s.name === 'string' && s.name.trim() && Number.isFinite(s.s)) { it.suggest = { name: s.name.trim().slice(0, 80), s: Math.max(0, Math.min(1, s.s)) }; if (s.by === 'text') it.suggest.by = 'text'; } else delete it.suggest; }
+  if ('personAuto' in it && (it.personAuto !== 1 || typeof it.person !== 'string' || !it.person)) delete it.personAuto;
   if ('noName' in it) { it.noName = Array.isArray(it.noName) ? it.noName.filter((n) => typeof n === 'string' && n.trim()).map((n) => n.trim().slice(0, 80)).slice(0, 50) : []; if (!it.noName.length) delete it.noName; }
   if ('faceDone' in it) { if (it.faceDone !== 1) delete it.faceDone; }
   if (it.color != null && !(typeof it.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(it.color))) it.color = null;

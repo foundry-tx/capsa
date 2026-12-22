@@ -5,6 +5,8 @@
 
 // Matching faces to names you gave is off until you switch it on in Settings (it needs one more model, and keeps a list of numbers per face).
 const faceMatchOn = () => { try { return localStorage.getItem('faces') === 'on'; } catch { return false; } };
+// A very close face match can also name a picture by itself, but only when this second switch is on. Wrong matches are possible, so it is off by default.
+const faceAutoOn = () => { try { return faceMatchOn() && localStorage.getItem('facesAuto') === 'on'; } catch { return false; } };
 const objectsEnabled = () => { try { return localStorage.getItem('objects') !== 'off'; } catch { return true; } };
 
 /* =====================================================================
@@ -142,7 +144,7 @@ async function settleAll() {
    Capsa never decides who a person is. When you name a picture that shows one face, that face becomes an example of that name.
    Other pictures whose face looks the same get the name as a suggestion that you confirm or reject. Each face is kept as a list of
    1,024 numbers (no picture of the face) in the library, so it goes into backups and sync too; Settings can delete them all. */
-const FACE_DIM = 1024;
+const FACE_DIM = 1024, FACE_AUTO = 0.85; // FACE_AUTO: how alike two faces must be before Capsa names a picture without asking (only if switched on)
 const FACE_SAME = 0.62, FACE_GAP = 0.06; // how alike two faces must be (1 = identical), and how far ahead of the next name. Measured: one face under flips, crops, darkening scored 0.83 to 0.98 (0.41 when shrunk to a blur); different faces 0.22 to 0.48.
 const faceQuant = (emb) => { let n = 0; for (const v of emb) n += v * v; n = Math.sqrt(n) || 1; return Int8Array.from(emb, (v) => Math.round(v / n * 127)); };
 const faceVecsOf = (d) => d.faces.filter((f) => f.emb && f.emb.length === FACE_DIM && f.score >= 0.5).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3]).slice(0, 12).map((f) => ({ b: f.box.map(r3), e: SmartCore.toB64(faceQuant(f.emb)) }));
@@ -153,6 +155,7 @@ function knownFaces(items) { // name -> examples: only pictures you named that s
   for (const it of items) {
     if (it.trashed || !it.person || !Array.isArray(it.faceVecs) || it.faceVecs.length !== 1) continue;
     const a = faceOf(it.faceVecs[0]); if (!a) continue;
+    if (it.personAuto) continue; // a name Capsa put on by itself never teaches it more, so one wrong guess cannot spread
     if (!m.has(it.person)) m.set(it.person, []); m.get(it.person).push(a);
   }
   return m;
@@ -172,17 +175,35 @@ function bestFaceName(it, known) { // { name, s } when one name clearly fits one
   if (s < FACE_SAME || (ranked[1] && s - ranked[1][1] < FACE_GAP)) return null;
   return { name, s: Math.round(s * 100) / 100 };
 }
+function textName(it, names) { // a name you gave before, found in the picture's own words ("Kobe doubted himself, too."): exactly one name must fit
+  const text = String(it.ocr || ''); if (text.length < 4) return null;
+  const hits = new Set();
+  for (const name of names) {
+    if ((it.noName || []).includes(name)) continue;
+    for (const w of name.split(/[^\p{L}\p{N}]+/u).filter((x) => x.length >= 4)) {
+      const cap = w[0].toUpperCase() + w.slice(1); // as typed, or capitalised: a name in a caption starts with a capital
+      if (new RegExp(`(^|[^\\p{L}\\p{N}])(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|${cap.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})($|[^\\p{L}\\p{N}])`, 'u').test(text)) { hits.add(name); break; }
+    }
+  }
+  return hits.size === 1 ? [...hits][0] : null;
+}
+function nameByItself(it, name) { // the one place Capsa sets a name on its own: a very close face match, with the second switch on
+  it.person = name; it.personAuto = 1; it.tags = [...new Set([...(it.tags || []), 'person', name])]; delete it.suggest; autoSection(it); dirty.add(it.id);
+}
 const needsFaces = (it) => faceMatchOn() && objectsEnabled() && !it.trashed && it.type === 'image' && it.objDone === 1 && !it.faceDone && (it.faces > 0 || !!it.person || !!(it.raw && it.raw.f && it.raw.f.length)) && localImg(it) && !/\.svg$/i.test(it.image);
 async function runFaces(it) { try { it.faceVecs = faceVecsOf(await detectObjects(it.image)); } catch { it.faceVecs = []; } it.faceDone = 1; dirty.add(it.id); }
 let suggesting = false;
 async function suggestFaces() {
   if (!faceMatchOn() || suggesting) return; suggesting = true;
   try {
-    const known = knownFaces(db.items); let changed = 0, k = 0;
+    const known = knownFaces(db.items), names = [...new Set(db.items.filter((i) => i.person && !i.trashed).map((i) => i.person))]; let changed = 0, k = 0;
     for (const it of db.items) {
       if (it.type !== 'image' || it.trashed || it.person) { if (it.suggest) { delete it.suggest; dirty.add(it.id); changed++; } continue; }
-      const r = it.faceVecs && it.faceVecs.length ? bestFaceName(it, known) : null, was = it.suggest && it.suggest.name; // a face that looks like one you named is evidence enough, even where the object finder was unsure there was a person
-      if ((r && r.name) !== was) { if (r) it.suggest = r; else delete it.suggest; dirty.add(it.id); changed++; }
+      let r = it.faceVecs && it.faceVecs.length ? bestFaceName(it, known) : null; // a face that looks like one you named is evidence enough, even where the object finder was unsure there was a person
+      if (r && faceAutoOn() && r.s >= FACE_AUTO) { nameByItself(it, r.name); changed++; continue; }
+      if (!r) { const n = textName(it, names); if (n) r = { name: n, s: 0, by: 'text' }; }
+      const was = it.suggest && it.suggest.name + (it.suggest.by || '');
+      if ((r && r.name + (r.by || '')) !== was) { if (r) it.suggest = r; else delete it.suggest; dirty.add(it.id); changed++; }
       if (++k % 200 === 0) await _sleep(0);
     }
     if (changed) { persist(); if ($('#overlay').hidden) render(); }
@@ -190,7 +211,8 @@ async function suggestFaces() {
 }
 function forgetFaces() { // delete every face list and suggestion, and switch matching off. The names you typed stay.
   try { localStorage.setItem('faces', 'off'); } catch { /* storage unavailable */ } humanP = null;
-  let n = 0; for (const it of db.items) { let had = false; for (const k of ['faceVecs', 'suggest', 'noName', 'faceDone']) if (k in it) { delete it[k]; had = true; } if (had) { n++; dirty.add(it.id); } }
+  try { localStorage.setItem('facesAuto', 'off'); } catch { /* storage unavailable */ }
+  let n = 0; for (const it of db.items) { let had = false; if (it.personAuto) { it.tags = (it.tags || []).filter((t) => t !== it.person); delete it.person; delete it.personAuto; autoSection(it); had = true; } for (const k of ['faceVecs', 'suggest', 'noName', 'faceDone']) if (k in it) { delete it[k]; had = true; } if (had) { n++; dirty.add(it.id); } }
   persist(); render(); return n;
 }
 async function runObjects(it) {

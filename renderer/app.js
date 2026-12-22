@@ -453,6 +453,7 @@ function quietTags(it) {
 }
 // Naming the person in a picture. Capsa never guesses who someone is from their face: you say it once, and it is kept with the picture.
 function setPerson(it, raw) {
+  delete it.personAuto; // a name you set yourself
   const name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 80), old = it.person;
   if (old) it.tags = (it.tags || []).filter((t) => t !== old);
   if (name) { it.person = name; it.tags = [...new Set([...(it.tags || []), 'person', name])]; } else delete it.person;
@@ -466,9 +467,13 @@ function whoEl(it) {
     onchange() { setPerson(it, this.value); openItem(it); } }); // opened again so the section and tags shown are the new ones
   input.setAttribute('aria-label', 'Name of the person in this picture'); input.setAttribute('list', 'people-names'); // "list" is read-only as a property: it can only be set as an attribute
   const wrap = el('div', {}, el('div', { className: 'row who-row' }, el('span', { className: 'meta' }, 'Person'), input, el('datalist', { id: 'people-names' }, names.map((n) => el('option', { value: n })))));
+  if (it.person && it.personAuto) { // named by Capsa itself: say so, and make it easy to undo
+    wrap.append(el('div', { className: 'row ask-row' }, el('span', { className: 'meta' }, 'Named automatically, because the face is a very close match.'),
+      el('button', { className: 'pill ghost', type: 'button', onclick: () => { const n = it.person; (it.noName ||= []).push(n); setPerson(it, ''); openItem(it); } }, 'Wrong'))); // the refusal is saved first, or the same match would name it again at once
+  }
   if (!it.person && it.suggest && faceMatchOn()) { // the face looks like one you named: a suggestion, never applied by itself
     const n = it.suggest.name;
-    wrap.append(el('div', { className: 'row ask-row' }, el('span', { className: 'meta' }, `The face looks like ${n}.`),
+    wrap.append(el('div', { className: 'row ask-row' }, el('span', { className: 'meta' }, it.suggest.by === 'text' ? `The text in the picture mentions ${n}.` : `The face looks like ${n}.`),
       el('button', { className: 'pill', type: 'button', onclick: () => { setPerson(it, n); openItem(it); } }, 'Yes, it is'),
       el('button', { className: 'pill ghost', type: 'button', onclick: () => { (it.noName ||= []).push(n); delete it.suggest; persist(); suggestFaces(); render(); openItem(it); } }, 'No')));
   }
@@ -688,10 +693,11 @@ async function openSettings() {
   const statText = `${st.total.toLocaleString()} items (${Object.entries(st.byType).map(([t, n]) => `${n.toLocaleString()} ${t}${n === 1 ? '' : 's'}`).join(', ') || 'none yet'}), ${st.media.files.toLocaleString()} image files, ${fmtBytes(st.dbBytes + st.media.bytes)} on disk`;
   const objBox = el('input', { type: 'checkbox', checked: objectsEnabled(), onchange() { try { localStorage.setItem('objects', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } if (this.checked) detectQueue(); } });
   const faceBox = el('input', { type: 'checkbox', checked: faceMatchOn(), onchange() { try { localStorage.setItem('faces', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } humanP = null; if (this.checked) { detectQueue(); } else render(); } });
+  const faceAutoBox = el('input', { type: 'checkbox', checked: faceAutoOn(), onchange() { try { localStorage.setItem('facesAuto', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } if (this.checked && !faceMatchOn()) { this.checked = false; try { localStorage.setItem('facesAuto', 'off'); } catch { /* storage unavailable */ } toast('Switch on name suggestions first'); return; } suggestFaces(); } });
   let sure = 0;
   const forgetBtn = el('button', { className: 'pill ghost danger', type: 'button', onclick() {
     if (!sure) { this.textContent = 'Click again to delete'; sure = setTimeout(() => { sure = 0; this.textContent = 'Forget all face data'; }, 4000); return; }
-    clearTimeout(sure); sure = 0; const n = forgetFaces(); faceBox.checked = false; this.textContent = 'Forget all face data'; toast(n ? `Face data deleted from ${n} picture${n === 1 ? '' : 's'}` : 'There was no face data');
+    clearTimeout(sure); sure = 0; const n = forgetFaces(); faceBox.checked = false; faceAutoBox.checked = false; this.textContent = 'Forget all face data'; toast(n ? `Face data deleted from ${n} picture${n === 1 ? '' : 's'}` : 'There was no face data');
   } }, 'Forget all face data');
   const ocrBox = el('input', { type: 'checkbox', checked: ocrEnabled(), onchange() { try { localStorage.setItem('ocr', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } if (this.checked) detectQueue(); } });
   const smartBox = el('input', { type: 'checkbox', checked: smartEnabled(), onchange() { try { localStorage.setItem('smart', this.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } if (this.checked) { smartQueue(); } else { aiBroken['worker.js'] = false; for (const f of Object.keys(aiWorkers)) aiWorkers[f].stop(); } } });
@@ -717,8 +723,10 @@ async function openSettings() {
     sec('Note typeface', el('p', { className: 'meta' }, 'The font your notes are written and shown in.'),
       el('div', { className: 'row' }, ...NOTE_FONTS.map(([k, label, fam]) => el('button', { className: `pill${noteFont() === k ? '' : ' ghost'}`, style: `font-family:${fam}`, onclick() { setNoteFont(k); reopen(); } }, label)))),
     sec('Image detection', el('p', { className: 'meta' }, 'Capsa works out what kind of picture each image is, pulls out its colors, finds similar images, and can read any text inside. All of it happens on this computer; nothing is uploaded.'),
-      el('div', { className: 'row' }, el('label', { className: 'row' }, faceBox, ' Suggest names for faces you have already named')),
-      el('p', { className: 'meta' }, 'Capsa never decides who someone is. Name a person on a picture once, and it can suggest that name on other pictures with the same face, which you confirm or reject. It runs only on this computer. Each face is saved as a list of numbers (not a picture) with your library, so it is also in backups and sync. Needs the option below.'),
+      el('div', { className: 'row' }, el('label', { className: 'row' }, faceBox, ' Suggest names for faces and captions you have already named')),
+      el('p', { className: 'meta' }, 'Capsa never decides who someone is. Name a person on a picture once, and it can suggest that name on other pictures with the same face, or where the picture\'s own words mention it, which you confirm or reject. It runs only on this computer. Each face is saved as a list of numbers (not a picture) with your library, so it is also in backups and sync. Needs the option below.'),
+      el('div', { className: 'row' }, el('label', { className: 'row' }, faceAutoBox, ' Name a picture by itself when the face is a very close match')),
+      el('p', { className: 'meta' }, 'A picture named this way says so and has a Wrong button. It never teaches Capsa a name, so one mistake cannot spread. Wrong matches are possible, so this is off unless you turn it on.'),
       el('div', { className: 'row' }, forgetBtn),
       el('div', { className: 'row' }, el('label', { className: 'row' }, objBox, ' Find people, faces and objects in images (counts only, nobody is identified)'),
         el('label', { className: 'row' }, ocrBox, ' Read text inside images (uses some CPU in the background)'), el('label', { className: 'row' }, smartBox, ' Smart search: find photos by what is in them, and forgive typos (learns your library in the background; needs about 300 MB of memory while it works)'), el('div', { className: 'hint' }, `Learned ${db.items.filter((i) => !i.trashed && vecOk(i)).length.toLocaleString()} of ${db.items.filter((i) => !i.trashed).length.toLocaleString()} items. Everything stays on this computer.`), btn('Re-scan everything', () => { closeModal(); rescanAll(); }))),

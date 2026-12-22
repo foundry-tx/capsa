@@ -130,7 +130,7 @@ test('a named picture shows the name once: the person tag and the name tag are n
 test('naming a person puts the picture in People, and the name is a chip with a way to type it in the picture view', () => {
   const r = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(/if \(it\.person\) add\('people', 5\);/.test(r('renderer/sections.js')));
-  assert.ok(/if \(it\.person\) chip\(it\.person, 'who'\);/.test(r('renderer/detect.js')));
+  assert.ok(/if \(it\.person\) \{ chip\(it\.person, 'who'\);/.test(r('renderer/detect.js')));
   const app = r('renderer/app.js');
   assert.ok(/if \(it\.type === 'image'\) side\.append\(whoEl\(it\)\);\n    side\.append\(sectionPicker\(it\), tagEditorEl\(it\)\);/.test(app), 'pictures and links get the name field and a tag box (they had none)' && /placeholder: 'Who is this\? Type a name'/.test(app) && /input\.setAttribute\('aria-label', 'Name of the person in this picture'\); input\.setAttribute\('list', 'people-names'\);/.test(app));
   assert.ok(/onchange\(\) \{ setPerson\(it, this\.value\); openItem\(it\); \}/.test(app) && /className: 'meta' \}, 'Person'\)/.test(app), 'the view is refreshed after naming and the field has a visible label');
@@ -223,5 +223,44 @@ test('the suggestion is only ever a question: Yes applies it, nothing else does'
   assert.match(det, /className: 'dchip ask'[\s\S]{0,200}onclick: \(e\) => \{ e\.stopPropagation\(\); setPerson\(it, n\)/);
   assert.match(app2, /'Yes, it is'/); assert.match(app2, /\(it\.noName \|\|= \[\]\)\.push\(n\)/);
   const people = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'people.js'), 'utf8');
-  assert.ok(!/it\.person\s*=/.test(people), 'matching code must never set a name');
+  const sets = people.match(/it\.person\s*=[^=]/g) || [];
+  assert.strictEqual(sets.length, 1, 'the only place matching code sets a name is nameByItself');
+  assert.match(people, /function nameByItself\(it, name\) \{[^}]*it\.person = name; it\.personAuto = 1/);
+  assert.match(people, /if \(r && faceAutoOn\(\) && r\.s >= FACE_AUTO\) \{ nameByItself\(it, r\.name\)/);
+  assert.match(people, /const faceAutoOn = \(\) => \{ try \{ return faceMatchOn\(\) && localStorage\.getItem\('facesAuto'\) === 'on'/, 'off unless both switches are on');
+});
+
+/* ---------- a name found in the picture's own words, and naming by itself ---------- */
+const tn = load('renderer/people.js', { functions: ['textName'], globals: {} });
+test('a name you gave is suggested when the picture\'s own words mention it', () => {
+  const names = ['Kobe Bryant', 'Ada Lovelace'];
+  assert.strictEqual(tn.textName({ ocr: 'Kobe doubted himself, too.' }, names), 'Kobe Bryant');
+  assert.strictEqual(tn.textName({ ocr: 'LOVELACE wrote the first program' }, names), null, 'a name in capitals is not matched: too easy to be a headline word');
+  assert.strictEqual(tn.textName({ ocr: 'a lovely Sunday' }, names), null);
+  assert.strictEqual(tn.textName({ ocr: 'Kobe and Lovelace met' }, names), null, 'two different names fit, so none is suggested');
+  assert.strictEqual(tn.textName({ ocr: 'Kobe doubted himself' }, names.concat([])), 'Kobe Bryant');
+  assert.strictEqual(tn.textName({ ocr: 'Kobe doubted himself', noName: ['Kobe Bryant'] }, names), null, 'a refused name is not suggested again');
+  assert.strictEqual(tn.textName({ ocr: 'Bryantsville' }, names), null, 'whole words only');
+  assert.strictEqual(tn.textName({ ocr: '' }, names), null);
+  assert.strictEqual(tn.textName({}, names), null);
+});
+test('a name made only of short words is never matched in text', () => {
+  assert.strictEqual(tn.textName({ ocr: 'Ed met Al and Jo' }, ['Ed Al Jo']), null);
+});
+test('a name Capsa put on by itself never teaches it another one, and Forget all removes it', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'people.js'), 'utf8');
+  assert.match(src, /if \(it\.personAuto\) continue; \/\/ a name Capsa put on by itself never teaches/);
+  assert.match(src, /if \(it\.personAuto\) \{ it\.tags = \(it\.tags \|\| \[\]\)\.filter\(\(t\) => t !== it\.person\); delete it\.person; delete it\.personAuto;/);
+  const app3 = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  assert.match(app3, /function setPerson\(it, raw\) \{\n  delete it\.personAuto;/, 'naming it yourself clears the automatic mark');
+  assert.match(app3, /'Wrong'/); assert.match(app3, /Named automatically/);
+  assert.match(app3, /const n = it\.person; \(it\.noName \|\|= \[\]\)\.push\(n\); setPerson\(it, ''\)/, 'Wrong saves the refusal before clearing the name');
+});
+test('the loader drops an automatic mark that does not belong to a name', () => {
+  const { sanitizeItem } = require('../sanitize');
+  assert.strictEqual(sanitizeItem({ id: '1', type: 'image', person: 'Ada', personAuto: 1 }).personAuto, 1);
+  assert.ok(!('personAuto' in sanitizeItem({ id: '2', type: 'image', personAuto: 1 })));
+  assert.ok(!('personAuto' in sanitizeItem({ id: '3', type: 'image', person: 'Ada', personAuto: true })));
+  assert.strictEqual(sanitizeItem({ id: '4', type: 'image', suggest: { name: 'Ada', s: 0, by: 'text' } }).suggest.by, 'text');
+  assert.ok(!('by' in sanitizeItem({ id: '5', type: 'image', suggest: { name: 'Ada', s: 0, by: 'x' } }).suggest));
 });

@@ -154,9 +154,11 @@ All of this runs on your computer. Nothing is uploaded for it.
 - **Meaning of notes.** The MiniLM model finds notes by what they mean, not only by their words.
 - **People and objects.** Whether and where people appear (counts and outlines only), plus about 70 everyday things such as books,
   laptops, food, animals and vehicles. Capsa never works out who someone is.
-- **Names you gave, matched to faces (off by default).** Name a person on a picture once. If you switch on "Suggest names for faces you have
-  already named" in Settings, Capsa can suggest that name on other pictures with the same face. It is only ever a question on the card,
-  and you answer Yes or No. Each face is kept as a list of 1,024 numbers (not a picture of the face) in your library, so it is also in
+- **Names you gave, matched to faces (off by default).** Name a person on a picture once. If you switch on "Suggest names for faces and
+  captions you have already named" in Settings, Capsa can suggest that name on other pictures with the same face, or where the words in
+  the picture mention it ("Kobe doubted himself, too."). It is a question on the card, and you answer Yes or No. A second switch, also
+  off, lets Capsa name a picture by itself when the face is a very close match. Such a picture says so and has a Wrong button, and a
+  name put on this way never teaches Capsa another one. Each face is kept as a list of 1,024 numbers (not a picture of the face) in your library, so it is also in
   backups and sync. "Forget all face data" in Settings deletes every list, but older backups keep their copy until they rotate out.
 - **Picture type:** screenshot, photo, illustration, logo or document. Also near-duplicates, QR codes (never opened automatically),
   ISBN numbers and video player screenshots.

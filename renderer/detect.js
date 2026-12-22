@@ -386,7 +386,7 @@ async function detectQueue() {
       setStatus(`Reading text in images… ${db.items.filter(needsOcr).length} left`);
       applyOcr(next, await (typeof smartOcr === 'function' ? smartOcr(next.image) : window.mind.ocr(next.image)).catch(() => null)); autoSection(next); persist(); if (++round % 5 === 0 && $('#overlay').hidden) render();
     }
-  } finally { detecting = false; setStatus(''); if ($('#overlay').hidden) render(); }
+  } finally { detecting = false; setStatus(''); if (typeof suggestFaces === 'function') suggestFaces(); if ($('#overlay').hidden) render(); }
 }
 function rescanAll() {
   db.items.forEach((i) => { delete i.analyzed; delete i.ocrDone; delete i.det; delete i.objDone; if (i.pdf) i.pdf.done = false; }); // PDFs are re-read too
@@ -421,9 +421,9 @@ function detectChipsEl(it) {
   if (it.price) chip(fmtPrice(it.price), 'price');
   if (it.readMin) chip(`${it.readMin} min read`);
   if (it.video && !it.video.duration && it.video.provider !== 'Local file') chip(it.video.provider);
-  if (it.person) chip(it.person, 'who');
+  if (it.person) { chip(it.person, 'who'); if (it.personAuto) chips[chips.length - 1].setAttribute('title', 'Named automatically from the face. Open the picture to undo'); }
   else if (it.suggest && faceMatchOn()) {
-    const n = it.suggest.name, b = el('button', { className: 'dchip ask', type: 'button', title: `Looks like ${n}. Click to confirm`, onclick: (e) => { e.stopPropagation(); setPerson(it, n); } }, `${n}?`);
+    const n = it.suggest.name, b = el('button', { className: 'dchip ask', type: 'button', title: it.suggest.by === 'text' ? `The words in the picture mention ${n}. Click to confirm` : `Looks like ${n}. Click to confirm`, onclick: (e) => { e.stopPropagation(); setPerson(it, n); } }, `${n}?`);
     b.setAttribute('aria-label', `Is this ${n}? Click to confirm`); chips.push(b);
   }
   if (it.type === 'image' && it.imageKind && it.imageKind !== 'photo') chip(it.imageKind); // "photo" is what most pictures are: saying so tells nothing

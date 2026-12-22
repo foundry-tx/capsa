@@ -91,13 +91,13 @@ async function smartQueue() {
         continue;
       }
       await _sleep(Math.min(500, (performance.now() - began) * (document.hasFocus() ? 1.5 : 0.1))); // while you use Capsa it works about 40% of the time, so scrolling and typing stay smooth; when you are away it hurries up and finishes sooner
-      if (++sinceSave >= 8) { persist(); sinceSave = 0; await _sleep(30); }
+      if (++sinceSave >= 8) { persist(); sinceSave = 0; settleAll(); await _sleep(30); } // pictures just learned get their detections double-checked
     }
-  } finally { smartRunning = false; if (sinceSave) persist(); setStatus(''); }
+  } finally { smartRunning = false; if (sinceSave) persist(); setStatus(''); settleAll(); }
 }
 function markFailed(it) { const o = vecOk(it) ? it.vec : (it.vec = { v: SMART_V }); if (needsClip(it)) { o.s = ''; delete o.c; } if (needsMini(it)) { o.t = ''; o.h = SmartCore.hash(textOf(it)); } }
 const _detectQueueBase = detectQueue;
-detectQueue = async function () { try { await _detectQueueBase(); } finally { setTimeout(smartQueue, 500); } };
+detectQueue = async function () { try { await _detectQueueBase(); } finally { settleAll(); setTimeout(smartQueue, 500); } };
 setTimeout(smartQueue, 4000);
 setInterval(() => { if (smartEnabled() && !smartRunning) smartQueue(); }, 120000); // pick up newly saved things
 

@@ -12,9 +12,9 @@ const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const LIMITS = { text: 30e6, ocr: 10e6, pdfText: 60e6, article: 3e6, summary: 1e5, memo: 5e6, title: 5000, url: 8000, image: 45e6 };
 const LIMIT_DEFAULT = 4000;
 const STRING_FIELDS = ['title', 'text', 'url', 'image', 'summary', 'memo', 'ocr', 'pdfText', 'article', 'site', 'author', 'published', 'kind', 'section', 'imageKind', 'pdfKind', 'isbn', 'localPath'];
-const NUMBER_FIELDS = ['width', 'height', 'readMin', 'remindAt', 'unlockAt', 'seen', 'later', 'readDone']; // later / readDone are timestamps
+const NUMBER_FIELDS = ['width', 'height', 'readMin', 'remindAt', 'unlockAt', 'seen', 'later', 'readDone', 'people', 'faces', 'objChecked']; // later / readDone are timestamps
 const BOOL_FIELDS = ['pinned', 'trashed', 'archived', 'opened'];
-const ARRAY_FIELDS = ['tags', 'manualTags', 'palette', 'textColors', 'people', 'objects', 'qr', 'faces', 'boxes'];
+const ARRAY_FIELDS = ['tags', 'manualTags', 'palette', 'textColors', 'objects', 'qr', 'boxes']; // people and faces are counts (numbers), not lists
 
 const clampNum = (v, lo, hi) => (Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 const toNum = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
@@ -56,6 +56,7 @@ function sanitizeItem(raw, opts = {}) {
     if (it[k].length > lim) { if (k === 'image' || k === 'url') delete it[k]; else it[k] = it[k].slice(0, lim); }
   }
   for (const k of NUMBER_FIELDS) if (k in it) { const n = toNum(it[k]); if (Number.isFinite(n)) it[k] = n; else delete it[k]; }
+  for (const k of ['people', 'faces']) if (k in it) { if (Number.isInteger(it[k]) && it[k] >= 0 && it[k] <= 1000) continue; delete it[k]; } // a count; the lists some older files held are dropped and found again
   for (const k of BOOL_FIELDS) if (k in it) it[k] = !!it[k];
 
   // arrays: always real arrays; tags are short strings
@@ -64,7 +65,7 @@ function sanitizeItem(raw, opts = {}) {
     if (Array.isArray(it[k])) it[k] = [...new Set(it[k].filter((t) => typeof t === 'string').map((t) => t.trim().slice(0, 80)).filter(Boolean))].slice(0, 200);
   }
   if (!Array.isArray(it.tags)) it.tags = [];
-  for (const k of ['people', 'objects', 'qr', 'faces', 'boxes', 'textColors']) if (Array.isArray(it[k]) && !smallJson(it[k], 100000)) delete it[k];
+  for (const k of ['objects', 'qr', 'boxes', 'textColors']) if (Array.isArray(it[k]) && !smallJson(it[k], 100000)) delete it[k];
   // A palette is a list of { hex, pct } (older files may hold plain "#hex" strings): keep both, drop anything else.
   const HEX = /^#[0-9a-f]{3,8}$/i;
   if (Array.isArray(it.palette)) it.palette = it.palette.filter((c) => (typeof c === 'string' && HEX.test(c)) || (c && typeof c === 'object' && typeof c.hex === 'string' && HEX.test(c.hex) && (c.pct === undefined || Number.isFinite(c.pct)))).slice(0, 12);

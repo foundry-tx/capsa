@@ -442,6 +442,14 @@ function openPalette() {
 // Card previews show checklists as boxes instead of raw "- [ ]" markup.
 const previewText = (t) => String(t).replace(/^(\s*)[-*] \[ \]/gm, '$1\u2610').replace(/^(\s*)[-*] \[[xX]\]/gm, '$1\u2611');
 const clip = (s, n) => { s = String(s); return s.length > n ? `${s.slice(0, n)}…` : s; }; // a card only shows a preview: a huge note must never become a huge card
+// The tags worth showing on a card: not the ones that only repeat the kind of thing it is, its shape, or a chip already shown.
+const FILLER_TAGS = new Set(['image', 'photo', 'link']), SHAPE_TAGS = new Set(['panorama', 'landscape', 'portrait', 'square', 'dark', 'low-res', 'high-res']);
+function quietTags(it) {
+  const seen = new Set([it.type, it.kind, it.imageKind, ...FILLER_TAGS, ...((it.objects || []).slice(0, 3).map((o) => o.label))]);
+  if (it.people) ['person', 'people'].forEach((t) => seen.add(t));
+  if (it.type === 'image') SHAPE_TAGS.forEach((t) => seen.add(t));
+  return (it.tags || []).filter((t) => !seen.has(t));
+}
 function cardEl(it) {
   if (isSealed(it)) return sealedCardEl(it);
   const c = el('div', { className: `card ${it.type}${it.pinned ? ' pinned' : ''}${it.kind === 'highlight' ? ' highlight' : ''}${it.kind === 'palette' ? ' palette' : ''}` });
@@ -458,7 +466,7 @@ function cardEl(it) {
   const src = [it.site || (it.url && new URL(it.url).hostname), it.kind === 'palette' ? '' : it.kind, it.fetching ? (it.fetchFailed ? 'could not load yet, will retry' : 'fetching details…') : it.fetchFailed ? 'could not load this page' : ''].filter(Boolean).join(' · ');
   if (src) pad.append(el('div', { className: 'src' }, src));
   const dc = detectChipsEl(it); if (dc) pad.append(dc);
-  if (it.tags?.length) pad.append(el('div', { className: 'tags' }, it.tags.slice(0, 4).map((t) => el('span', {}, t))));
+  const quiet = quietTags(it); if (quiet.length) pad.append(el('div', { className: 'tags' }, quiet.slice(0, 4).map((t) => el('span', {}, t))));
   c.append(pad);
   c.append(el('button', { className: 'pin', title: 'Pin to the top', onclick: (e) => { e.stopPropagation(); it.pinned = !it.pinned; persist(); render(); } }, '★'));
   const pb = it.kind !== 'palette' && paletteBarEl(it); if (pb) c.append(pb);

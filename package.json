@@ -1,7 +1,7 @@
 {
   "name": "capsa",
   "productName": "Capsa",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A private, local-first desktop library for notes, bookmarks, images, PDFs and ideas",
   "author": "Capsa contributors",
   "license": "MIT",

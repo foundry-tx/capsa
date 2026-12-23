@@ -25,7 +25,7 @@ test('long unbroken words wrap inside the card', () => {
 });
 test('narrow windows: the tabs get their own row, so none is hidden behind the search box', () => {
   const css = read('renderer/style.css');
-  const m = /@media\(max-width:1080px\)\{#top\{([^}]*)\}#nav\{([^}]*)\}#searchwrap\{([^}]*)\}#actions\{([^}]*)\}\}/.exec(css);
+  const m = /@media\(max-width:1240px\)\{#top\{([^}]*)\}#nav\{([^}]*)\}#searchwrap\{([^}]*)\}#actions\{([^}]*)\}\}/.exec(css);
   assert.ok(m, 'the narrow-window rule exists');
   assert.ok(/flex-wrap:wrap/.test(m[1]) && /height:auto/.test(m[1]));
   assert.ok(/min-width:200px/.test(m[3]), 'the search box keeps a usable width');

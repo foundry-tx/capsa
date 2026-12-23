@@ -12,7 +12,7 @@ const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const LIMITS = { text: 30e6, ocr: 10e6, pdfText: 60e6, article: 3e6, summary: 1e5, memo: 5e6, title: 5000, url: 8000, image: 45e6 };
 const LIMIT_DEFAULT = 4000;
 const STRING_FIELDS = ['title', 'text', 'url', 'image', 'summary', 'memo', 'ocr', 'pdfText', 'article', 'site', 'author', 'published', 'kind', 'section', 'imageKind', 'pdfKind', 'isbn', 'localPath'];
-const NUMBER_FIELDS = ['width', 'height', 'readMin', 'remindAt', 'unlockAt', 'seen', 'later', 'readDone', 'people', 'faces', 'objChecked']; // later / readDone are timestamps
+const NUMBER_FIELDS = ['width', 'height', 'readMin', 'remindAt', 'unlockAt', 'seen', 'later', 'readDone', 'people', 'faces', 'objChecked', 'checked']; // later / readDone are timestamps
 const BOOL_FIELDS = ['pinned', 'trashed', 'archived', 'opened'];
 const ARRAY_FIELDS = ['tags', 'manualTags', 'palette', 'textColors', 'objects', 'qr', 'boxes']; // people and faces are counts (numbers), not lists
 
@@ -110,11 +110,12 @@ function sanitizeItem(raw, opts = {}) {
       it.entity = e;
     } else delete it.entity;
   }
+  if ('gone' in it) { const g = it.gone; if (isObj(g) && Number.isFinite(g.at) && g.at > 0 && (g.status === 404 || g.status === 410)) it.gone = { at: g.at, status: g.status }; else delete it.gone; }
   if ('swatches' in it) { if (Array.isArray(it.swatches)) it.swatches = it.swatches.filter((h) => typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h)).slice(0, 16); else delete it.swatches; }
   if (it.localPath && !(typeof it.localPath === 'string' && opts.isLocalVideo && opts.isLocalVideo(it.localPath))) delete it.localPath;
 
   // anything else we do not know about must be small and plain
-  const known = new Set([...STRING_FIELDS, ...NUMBER_FIELDS, ...BOOL_FIELDS, ...ARRAY_FIELDS, 'id', 'type', 'created', 'updated', 'pdf', 'video', 'detected', 'entity', 'swatches']);
+  const known = new Set([...STRING_FIELDS, ...NUMBER_FIELDS, ...BOOL_FIELDS, ...ARRAY_FIELDS, 'id', 'type', 'created', 'updated', 'pdf', 'video', 'detected', 'entity', 'swatches', 'gone']);
   for (const k of Object.keys(it)) {
     if (known.has(k)) continue;
     const v = it[k];

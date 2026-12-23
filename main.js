@@ -286,6 +286,30 @@ async function repoStats({ host, owner, name }) {
   } catch { return {}; }
 }
 
+// Is a saved page still there? Reads only the status line, never the page. "gone" means the site itself said 404 or 410 (asked twice,
+// the second time with GET in case it mishandles HEAD). Anything that could be a temporary block (401, 403, 429, 5xx, timeouts)
+// is "unknown" and never marks a link as gone. A failed connection is "unreachable": it only counts when other links still work.
+ipcMain.handle('web:check', async (_e, url) => {
+  try {
+    if (!httpUrl(url)) return { state: 'unknown' };
+    if (!(await checkUrl(url)).ok) return { state: 'unknown' }; // an address on this computer or network is never contacted
+    const ask = async (method) => {
+      const res = await net.fetch(url, { method, headers: UA, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+      try { res.body && res.body.cancel && await res.body.cancel(); } catch { /* nothing to cancel */ }
+      if (res.url && res.url !== url && !(await checkUrl(res.url)).ok) return 0; // redirected to a local address: treat as unknown
+      return res.status;
+    };
+    let status = await ask('HEAD');
+    if (status >= 400 || status === 0) status = await ask('GET');
+    if (status >= 200 && status < 400) return { state: 'ok', status };
+    if (status === 404 || status === 410) return { state: 'gone', status };
+    return { state: 'unknown', status };
+  } catch (e) {
+    const m = String((e && (e.message || e.code)) || '');
+    return /ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_INTERNET|ERR_NETWORK|ERR_ADDRESS|ENOTFOUND|ECONN|EAI_AGAIN|fetch failed/i.test(m) ? { state: 'unreachable' } : { state: 'unknown' };
+  }
+});
+
 // Fetch a URL, extract metadata + a clutter-free reader text (the "smart bookmark" pipeline).
 ipcMain.handle('web:fetch', async (_e, url) => {
   try {

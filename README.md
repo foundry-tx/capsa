@@ -75,6 +75,7 @@ and related words count ("dessert" finds a note about cake).
 | `tag:travel` or `#travel` | a tag |
 | `site:github.com` | a website |
 | `type:recipe`, or words like `notes`, `images`, `quotes`, `highlights`, `recipes`, `books`, `pdfs`, `todos`, `repos` | a kind of item |
+| `gone` (also `dead`, `broken`) | saved links whose page no longer exists, see [Gone pages](#gone-pages) |
 | `color:cobalt` or `color:#c4622d` | a colour, by name or code |
 | `object:dog` | things the local picture model saw |
 | `text:invoice` | text read from pictures and PDFs |
@@ -271,6 +272,14 @@ Use the sync folder in Settings to share a library between your computers.
 
 Your library itself is **not encrypted**. Use disk encryption such as BitLocker, FileVault or LUKS if others use your computer.
 Capsa has not been independently audited. Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+## Gone pages
+
+Web pages disappear. Open the command menu (Ctrl+K) and choose **Check saved links for pages that are gone**. Capsa asks each saved link's site
+whether the page still exists, without downloading it. A link is marked **Page gone** only when the site itself answers 404 or 410.
+Blocks, busy sites, timeouts and a lost connection never mark anything. Search `gone` to list them. The readable copy Capsa saved when you
+saved the link stays, so you can still press **Read**. It checks three links at a time, one request per site every 1.5 seconds, and
+looks at each link at most once a month. Links on your own computer or network are never contacted.
 
 ## Known limitations
 

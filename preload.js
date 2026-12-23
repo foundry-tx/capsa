@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('mind', {
   saveSync: (c) => ipcRenderer.sendSync('db:saveSync', c),
   revealDb: inv('db:reveal'),
   fetchPage: inv('web:fetch'),
+  checkLink: inv('web:check'),
   openExternal: inv('open:external'),
   setTheme: inv('theme:set'),
   getSettings: inv('settings:get'),

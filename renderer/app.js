@@ -410,6 +410,7 @@ function openPalette() {
     { label: 'Edit sections', hint: 'sections', run: openManageSections }, { label: 'Re-sort everything into sections', hint: 'sections', run: resortAll },
     { label: 'Tasks', hint: 'all your to-dos', run: to({ view: 'tasks' }) }, { label: "Today's note", hint: 'Ctrl+D', run: dailyNote },
     { label: 'Import bookmarks, notes or images…', hint: 'import', run: () => runImport('files') }, { label: 'Import a folder…', hint: 'import', run: () => runImport('folder') },
+    { label: 'Check saved links for pages that are gone', hint: 'clean up', run: checkSavedLinks }, { label: 'Show links whose page is gone', hint: 'clean up', run: () => { const i = $('#search'); i.value = 'gone'; i.dispatchEvent(new Event('input', { bubbles: true })); } },
     { label: 'Remove duplicate links', hint: 'clean up', run: () => { const n = cleanDuplicates(); toast(n ? `${n} duplicate${n === 1 ? '' : 's'} moved to Trash` : 'No duplicates found'); } },
     { label: 'Settings', hint: 'app', run: openSettings }];
   const compute = () => {
@@ -495,7 +496,7 @@ function tagEditorEl(it) {
 }
 function cardEl(it) {
   if (isSealed(it)) return sealedCardEl(it);
-  const c = el('div', { className: `card ${it.type}${it.pinned ? ' pinned' : ''}${it.kind === 'highlight' ? ' highlight' : ''}${it.kind === 'palette' ? ' palette' : ''}` });
+  const c = el('div', { className: `card ${it.type}${it.pinned ? ' pinned' : ''}${it.kind === 'highlight' ? ' highlight' : ''}${it.kind === 'palette' ? ' palette' : ''}${it.gone ? ' gone' : ''}` });
   if (it.swatch && it.color) c.append(el('div', { className: 'swatch', style: `background:${it.color}` }));
   if (it.image) c.append(coverEl(it));
   const pad = el('div', { className: 'pad' });
@@ -622,6 +623,7 @@ function openItem(it) {
     side.append(sectionPicker(it), tagEditorEl(it));
     if (typeof collectionsEl === 'function') { const cs = collectionsEl(it); if (cs) side.append(cs); }
     const rel = relatedEl(it); if (rel) side.append(rel);
+    if (it.gone) side.append(el('p', { className: 'gonenote' }, `This page is gone (the site answered ${it.gone.status} on ${new Date(it.gone.at).toLocaleDateString()}). `, it.article ? 'Capsa kept a readable copy. Press Read.' : 'No readable copy was saved.'));
     const row = el('div', { className: 'row' });
     if (it.url) row.append(el('button', { className: 'pill', onclick: () => window.mind.openExternal(it.url) }, 'Open'));
     if (it.localPath) row.append(el('button', { className: 'pill', onclick: async () => { const err = await window.mind.openPath(it.localPath); if (err) toast(err); } }, '▶ Play'));

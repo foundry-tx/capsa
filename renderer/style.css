@@ -597,3 +597,9 @@ body::after{content:"";position:fixed;inset:0;z-index:90;pointer-events:none;opa
 .dchip.ask{all:unset;box-sizing:border-box;cursor:pointer;font:500 17px/1.4 var(--hand);color:var(--accent);padding:0 10px;border-radius:99px;border:1px dashed var(--accent);pointer-events:auto}
 .dchip.ask:hover,.dchip.ask:focus-visible{background:var(--accent-soft);outline:2px solid var(--accent);outline-offset:1px}
 .ask-row{align-items:center;gap:8px;margin:2px 0 8px}
+
+/* a saved link whose page no longer exists on the web: the saved reading copy is still there */
+.card.gone{position:relative}
+.card.gone:not(:has(img)) .pad{padding-top:44px} /* a card without a picture has no room above its title, so make some */
+.card.gone::after{content:'Page gone';position:absolute;left:10px;top:10px;padding:3px 10px 4px;border-radius:99px;background:color-mix(in srgb,var(--bg,#14100f) 82%,transparent);border:1px solid var(--accent);color:var(--accent);font:italic 400 14px 'Instrument Serif',serif;pointer-events:none;z-index:2}
+.gonenote{margin:10px 0;padding:10px 14px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent);border-radius:0 10px 10px 0;font-size:13.5px;line-height:1.5}

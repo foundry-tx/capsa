@@ -6,8 +6,9 @@ const IMG_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bm
 const NOTE_EXT = new Set(['md', 'markdown', 'txt']);
 const { decode } = require('./html-meta');
 const { tooBig } = require('./media');
+const { fromCsv, fromJson } = require('./import-tables');
 
-const MAX_NOTE = 5e6, MAX_IMAGE = 40e6, MAX_BOOKMARKS = 100e6, MAX_FILES = 200000;
+const MAX_NOTE = 5e6, MAX_IMAGE = 40e6, MAX_BOOKMARKS = 100e6, MAX_FILES = 200000, MAX_TABLE = 60e6;
 
 // "HREF" or "ADD_DATE" from the inside of an <A ...> tag, written with double quotes, single quotes or none.
 const attr = (tag, name) => { const m = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return m ? m[1] ?? m[2] ?? m[3] : undefined; };
@@ -69,6 +70,13 @@ function scan(paths, media) {
       if (NOTE_EXT.has(ext)) { if (st.size > MAX_NOTE) res.skipped.push({ name: path.basename(p), why: 'too large for a note' }); else res.notes.push({ title: name, text: fs.readFileSync(p, 'utf8'), created: st.mtimeMs }); }
       else if (IMG_EXT.has(ext)) { if (st.size > MAX_IMAGE) res.skipped.push({ name: path.basename(p), why: 'picture too large' }); else { const buf = fs.readFileSync(p), big = tooBig(buf); if (big) res.skipped.push({ name: path.basename(p), why: `picture too large (${big.w} x ${big.h} pixels)` }); else res.images.push({ title: name, image: media.put(buf, ext === 'jpeg' ? 'jpg' : ext), created: st.mtimeMs }); } }
       else if (ext === 'pdf') res.pdfs.push({ path: p, name: path.basename(p), created: st.mtimeMs });
+      else if (ext === 'csv' || ext === 'json') {
+        if (st.size > MAX_TABLE) { res.skipped.push({ name: path.basename(p), why: 'too large' }); continue; }
+        const t = fs.readFileSync(p, 'utf8'), r = ext === 'csv' ? fromCsv(t) : fromJson(t);
+        if (r.skipped) res.skipped.push({ name: path.basename(p), why: r.skipped });
+        r.bookmarks.forEach((b) => res.bookmarks.push({ ...b, folders: b.folders || [] }));
+        r.notes.forEach((n) => res.notes.push(n));
+      }
       else if (ext === 'html' || ext === 'htm') {
         if (st.size > MAX_BOOKMARKS) { res.skipped.push({ name: path.basename(p), why: 'too large' }); continue; }
         const html = fs.readFileSync(p, 'utf8');

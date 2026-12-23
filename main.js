@@ -482,7 +482,7 @@ ipcMain.handle('import:pick', async (_e, mode) => {
   const r = await dialog.showOpenDialog({
     title: folder ? 'Choose a folder of notes, images and bookmarks' : 'Choose bookmarks, notes or images to import',
     properties: folder ? ['openDirectory'] : ['openFile', 'multiSelections'],
-    filters: folder ? undefined : [{ name: 'Bookmarks, notes, images and PDFs', extensions: ['html', 'htm', 'md', 'markdown', 'txt', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp'] }],
+    filters: folder ? undefined : [{ name: 'Bookmarks, notes, images, PDFs and exports (CSV, JSON)', extensions: ['html', 'htm', 'csv', 'json', 'md', 'markdown', 'txt', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp'] }],
   });
   if (r.canceled) return null;
   const res = scan(r.filePaths, media), pdfs = [];

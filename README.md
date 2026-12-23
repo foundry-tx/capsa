@@ -51,7 +51,10 @@ Capsa is an independent open-source project. It is not affiliated with any other
 - **Quotes and highlights.** Text in quotation marks becomes a quote, with its author when one is given. Other selected text becomes a highlight linked to where it came from.
 - **Colour palettes.** Type a few colour codes like `#E07A5F #3D405B #81B29A` and they become a palette card. Click a colour to copy it.
 - **PDFs** and local video files.
-- **Imports:** browser bookmarks (folders become tags), Markdown and text notes, and folders of pictures.
+- **Imports:** browser bookmarks (folders become tags), Markdown and text notes, and folders of pictures. Exports from other tools also work:
+  CSV files (Raindrop, Pocket, spreadsheets, mymind-style tables) and JSON files (Karakeep, Pocket, plain lists). Capsa matches columns by name,
+  and keeps each item's tags, note, folder and original date. Choose them under Import in the command menu. A CSV or JSON from a tool Capsa does not
+  know still works when it has a column or field named like `url`, `title`, `note`, `tags` or `created`.
 - **Duplicate guard:** saving a link you already have opens the saved one.
 
 ## Finding things
@@ -292,7 +295,7 @@ Capsa has not been independently audited. Please report security problems privat
 npm test
 ```
 
-Runs 116 automated checks with Node's built-in test runner. They cover the web-page reader against hostile pages, data checks,
+Runs more than 200 automated checks with Node's built-in test runner. They cover the web-page reader against hostile pages, data checks,
 backups and recovery, importers, the search syntax and date words, colours, background jobs, AI providers, smart cards,
 collections, reminders, Markdown and code detection. Nothing extra needs installing.
 

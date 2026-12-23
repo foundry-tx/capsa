@@ -126,7 +126,7 @@ async function applyImport(r) {
   const have = new Set(db.items.filter((i) => i.url).map(itemNu));
   let notes = 0, images = 0, links = 0, skipped = 0, pdfs = 0;
   setStatus('Importing…');
-  r.notes.forEach((f) => { saveNote(f.text, f.title, 'note', { created: f.created }); notes++; });
+  r.notes.forEach((f) => { saveNote(f.text, f.title, 'note', { created: f.created, ...(f.tags && f.tags.length ? { manualTags: f.tags.slice(0, 20) } : {}) }); notes++; });
   (r.pdfs || []).forEach((f) => { addPdfItem(f, { quiet: true, created: f.created }); pdfs++; });
   for (let i = 0; i < r.images.length; i += 8) {
     await Promise.all(r.images.slice(i, i + 8).map(async (f) => {
@@ -139,7 +139,8 @@ async function applyImport(r) {
     const k = normUrl(b.url); if (have.has(k)) { skipped++; continue; } have.add(k);
     let host = ''; try { host = new URL(b.url).hostname.replace(/^www\./, ''); } catch { /* keep empty */ }
     db.items.push(withSection({ id: uid(), type: 'link', url: b.url, title: b.title || b.url, text: '', site: host, color: null, pinned: false, pending: true,
-      tags: [...new Set(['link', host.split('.')[0], ...b.folders.slice(-2).map((s) => s.toLowerCase())].filter(Boolean))], created: b.created }));
+      tags: [...new Set(['link', host.split('.')[0], ...(b.tags || []).map((s) => s.toLowerCase()), ...b.folders.slice(-2).map((s) => s.toLowerCase())].filter(Boolean))].slice(0, 24), created: b.created,
+      ...(b.note ? { memo: b.note } : {}) }));
     links++;
   }
   db.items.sort((a, b) => b.created - a.created);

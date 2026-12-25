@@ -85,7 +85,8 @@ Then "puppy" finds a dog photo with no tag on it, "teeth checkup" finds "dentist
 Items that really contain your words always come first.
 
 **Colour search.** Every picture gets its main colours, measured the way the eye sees them. A small bright accent counts,
-not only the big background. Search with about 80 colour names (cobalt, terracotta, sage, navy) or a colour code.
+not only the big background. Search with about 80 colour names (cobalt, terracotta, navy, teal) or a colour code.
+Names that are also things (coffee, olive, sage) are searched as words; write `color:coffee` for the colour.
 Click a colour on an item to find others like it.
 
 **Find similar.** Pictures that look alike first, then items about the same things.

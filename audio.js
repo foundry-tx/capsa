@@ -192,4 +192,11 @@ function serveRange(file, header, headers, Readable) {
 // The category written on a YouTube video's page ("Music", "Education"…), or '' when the page does not say.
 const youtubeCategory = (html) => (/itemprop="genre" content="([^"]{1,60})"/.exec(html) || /"category":"([^"\\]{1,60})"/.exec(html) || [])[1] || '';
 
-module.exports = { youtubeCategory, AUDIO_MIME, AUDIO_EXT, looksLikeAudio, readAudioInfo, byteRange, serveRange };
+// The video ids listed on a YouTube playlist page, in order, and its name. Only the first page (about 100) is there.
+function youtubePlaylist(html) {
+  const ids = [...html.matchAll(/"playlistVideoRenderer":\{"videoId":"([\w-]{11})"|"contentId":"([\w-]{11})"/g)].map((m) => m[1] || m[2]);
+  const title = ((/<title>([^<]*)<\/title>/.exec(html) || [])[1] || '').replace(/ - YouTube$/, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
+  return { title, ids: [...new Set(ids)].slice(0, 100) };
+}
+
+module.exports = { youtubePlaylist, youtubeCategory, AUDIO_MIME, AUDIO_EXT, looksLikeAudio, readAudioInfo, byteRange, serveRange };

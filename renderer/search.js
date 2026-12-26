@@ -66,14 +66,14 @@ function _docOf(it) {
   const tf = new Map(); let len = 0;
   const add = (text, wt) => _tok(text).forEach((w) => { const s = _stem(w); tf.set(s, (tf.get(s) || 0) + wt); len += wt; });
   add(it.title, 4); add((it.tags || []).join(' '), 3); add(`${it.site || ''} ${it.author || ''} ${it.kind || ''} ${it.type} ${it.imageKind || ''} ${it.video ? it.video.provider : ''}`, 2);
-  add(it.summary, 2); add(it.memo, 2); add(isSealed(it) ? '' : it.text, 1); add(it.ocr, 1); add(String(it.pdfText || '').slice(0, 30000), 0.5); add(String(it.article || '').slice(0, 30000), 0.5); add(it.url, 0.5);
+  add(it.summary, 2); add(it.memo, 2); add((it.moods || []).join(' '), 3); add(isSealed(it) ? '' : it.text, 1); add(it.ocr, 1); add(String(it.pdfText || '').slice(0, 30000), 0.5); add(String(it.article || '').slice(0, 30000), 0.5); add(it.url, 0.5);
   try { add(sectionById(sectionOf(it)).name, 2); } catch { /* sections not ready */ }
   const topics = new Set(); tf.forEach((_, s) => (CONCEPT_OF.get(s) || []).forEach((g) => topics.add(g)));
   topics.forEach((g) => tf.set(`§${g}`, 6)); // items about the same topic group count as similar even with no word in common
   return { tf, len: Math.max(len, 1) };
 }
 const _docCache = new Map(); // id -> { sig, doc }: an edit re-reads only that item, not the whole library
-const _sig = (i) => `${i.updated || i.created || 0}|${(i.tags || []).length}|${(i.title || '').length}|${(i.text || '').length}|${i.section || ''}|${(i.ocr || '').length}|${(i.pdfText || '').length}|${(i.article || '').length}|${(i.summary || '').length}|${(i.memo || '').length}`;
+const _sig = (i) => `${i.updated || i.created || 0}|${(i.tags || []).length}|${(i.title || '').length}|${(i.text || '').length}|${i.section || ''}|${(i.ocr || '').length}|${(i.pdfText || '').length}|${(i.article || '').length}|${(i.summary || '').length}|${(i.memo || '').length}|${(i.moods || []).join()}`;
 function _index() {
   const items = db.items.filter((i) => !i.trashed);
   const key = items.length + ':' + items.reduce((a, i) => a + (i.updated || i.created || 0) + (i.tags || []).length + (i.section ? 1 : 0) + (i.title || '').length + (i.text || '').length + (i.memo || '').length + (i.article || '').length, 0);

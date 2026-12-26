@@ -59,8 +59,9 @@ async function sortSavedSongs() {
 }
 
 async function addYouTubeSong() {
-  const v = await ask('Add music from YouTube', [{ key: 'url', label: 'Link to the song or video' }], 'Add');
+  const v = await ask('Add music from YouTube', [{ key: 'url', label: 'Link to a song, video or playlist', hint: 'A playlist link (youtube.com/playlist?list=…) adds every song.' }], 'Add');
   if (!v) return;
+  if (youtubeListId(v.url)) return addYouTubePlaylist(youtubeListId(v.url));
   if (!youtubeId(v.url)) return toast('That is not a link to a YouTube video');
   const id = youtubeId(v.url);
   const old = db.items.find((i) => i.url && youtubeId(i.url) === id);
@@ -80,7 +81,7 @@ function keepAsVideo(it) {
 // the buttons for the detail view
 function musicButtons(it) {
   const b = (label, cls, fn) => el('button', { className: `pill${cls ? ' ' + cls : ''}`, onclick: fn }, label);
-  if (it.audio) return [b('▶ Play', '', () => playSong(it)), ...(it.audio.yt ? [b('Keep as video', 'ghost', () => keepAsVideo(it))] : [])];
+  if (it.audio) return [b('▶ Play', '', () => playSong(it)), b('Play next', 'ghost', () => playNext(it)), ...(it.audio.yt ? [b('Keep as video', 'ghost', () => keepAsVideo(it))] : [])];
   return it.url && youtubeId(it.url) ? [b('♫ Play as music', 'ghost', () => playAsMusic(it))] : [];
 }
 
@@ -105,14 +106,54 @@ function songCoverEl(it, big) {
 /* ---------- playing ---------- */
 const songAudio = new Audio();
 songAudio.preload = 'metadata';
+songAudio.crossOrigin = 'anonymous'; // lets the sound be drawn (music-extras.js); without it the analyser would mute the song
 const ytDeck = new YouTubeDeck();
 let deck = songAudio; // what is playing now: a song file, or YouTube's player
 addEventListener('message', (e) => ytDeck.receive(e));
-const player = { id: null };
+const player = { id: null, base: [], order: [], from: '' }; // base: the songs being played, as shown; order: as they will play
 const playingSong = () => db.items.find((i) => i.id === player.id && !i.trashed && i.audio);
 
-function playSong(it, { show = true } = {}) {
+const kept = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
+const keep = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage unavailable */ } };
+let shuffle = kept('shuffle', 'off') === 'on';
+let repeat = REPEATS.includes(kept('repeat', 'off')) ? kept('repeat', 'off') : 'off';
+let volume = Math.min(1, Math.max(0, Number(kept('volume', 1)) || 0));
+function setVolume(v) {
+  volume = v; songAudio.volume = v; ytDeck.volume = v; keep('volume', v);
+  document.querySelectorAll('input.volume').forEach((i) => { if (i !== document.activeElement) i.value = Math.round(v * 100); });
+}
+setVolume(volume);
+const volumeEl = () => el('label', { className: 'vol', title: 'Volume' }, el('span', {}, '🔊'),
+  el('input', { type: 'range', className: 'volume', min: 0, max: 100, value: Math.round(volume * 100), ariaLabel: 'Volume', oninput() { setVolume(this.value / 100); } }));
+
+// What plays after what: the songs on screen when play was pressed (a collection, a tag, a search), else every song.
+function startQueue(it) {
+  const shown = visible().filter((i) => i.kind === 'music' && i.audio).map((i) => i.id);
+  const inView = shown.includes(it.id);
+  player.base = inView ? shown : musicSongs().map((i) => i.id);
+  player.from = inView && state.space ? db.spaces.find((s) => s.id === state.space)?.name || '' : '';
+  player.order = shuffle ? shuffled(player.base, it.id) : [...player.base];
+}
+function playAll(songs) {
+  if (!songs.length) return;
+  const first = songs[shuffle ? Math.floor(Math.random() * songs.length) : 0];
+  if (player.id === first.id) silence(), (player.id = null);
+  playSong(first, { show: false });
+}
+function toggleShuffle() {
+  shuffle = !shuffle; keep('shuffle', shuffle ? 'on' : 'off');
+  player.order = shuffle ? shuffled(player.base, player.id) : [...player.base];
+  paintPlayer(); toast(shuffle ? 'Shuffle is on' : 'Shuffle is off');
+}
+function cycleRepeat() {
+  repeat = REPEATS[(REPEATS.indexOf(repeat) + 1) % REPEATS.length]; keep('repeat', repeat);
+  paintPlayer(); toast({ off: 'Repeat is off', all: 'Repeating all songs', one: 'Repeating this song' }[repeat]);
+}
+
+function playSong(it, { show = true, queued = false } = {}) {
   if (!it || !it.audio) return;
+  if (!queued) startQueue(it);
+  it.audio = { ...it.audio, played: Date.now() }; dirty.add(it.id); persist();
   if (player.id !== it.id) {
     silence();
     player.id = it.id;
@@ -127,10 +168,12 @@ function toggleSong() {
   if (!playingSong()) return stopSong();
   if (deck.paused) deck.play().catch(() => toast('This song could not be played')); else deck.pause();
 }
-function stepSong(by) {
-  const songs = musicSongs(); if (!songs.length) return stopSong();
-  const i = songs.findIndex((s) => s.id === player.id);
-  playSong(songs[(i + by + songs.length) % songs.length], { show: !$('#turntable').hidden });
+function stepSong(by, ended = false) {
+  const here = new Set(musicSongs().map((s) => s.id)); // songs deleted since are passed over
+  const id = nextSong(player.order.filter((x) => here.has(x) || x === player.id), player.id, by, repeat, ended);
+  if (!id) return paintPlayer(); // the end of the list
+  if (id === player.id) { deck.currentTime = 0; deck.play().catch(() => {}); return; }
+  playSong(db.items.find((i) => i.id === id), { show: !$('#turntable').hidden, queued: true });
 }
 function stopSong() {
   silence(); player.id = null;
@@ -155,13 +198,16 @@ function openTurntable() {
     btn('tt-close', 'Keep playing and go back (Esc)', '×', closeTurntable),
     it.audio.yt ? btn('tt-watch', 'Show the video instead of the record', 'Watch video', () => watchVideo(!t.classList.contains('watch'))) : '',
     el('div', { className: 'tt-deck' }, recordEl(it), el('div', { className: 'tt-arm' }, el('i'))),
-    el('div', { className: 'tt-info' }, el('h2', {}, it.title || 'Untitled'), el('p', {}, (it.audio.yt ? it.audio.artist : it.text) || '')),
+    el('div', { className: 'tt-info' }, el('h2', {}, it.title || 'Untitled'), el('p', {}, (it.audio.yt ? it.audio.artist : it.text) || ''), el('p', { className: 'tt-from' }, [player.from, player.order.length > 1 ? `${player.order.indexOf(it.id) + 1} of ${player.order.length}` : ''].filter(Boolean).join(' · '))),
     el('div', { className: 'tt-bar' }, el('span', { className: 'tt-now' }, '0:00'), seek, el('span', { className: 'tt-len' }, songTime(it.audio.duration))),
     el('div', { className: 'tt-keys' },
+      btn('tt-key shuffle', 'Shuffle', '⇄', toggleShuffle),
       btn('tt-key', 'Previous song', '⏮', () => stepSong(-1)),
       btn('tt-key main', 'Play or pause (Space)', '', toggleSong),
-      btn('tt-key', 'Next song', '⏭', () => stepSong(1))));
-  paintPlayer(); t.querySelector('.tt-key.main').focus();
+      btn('tt-key', 'Next song', '⏭', () => stepSong(1)),
+      btn('tt-key repeat', 'Repeat', '↻', cycleRepeat)),
+    volumeEl());
+  turntableExtras(t, it); paintPlayer(); t.querySelector('.tt-key.main').focus();
 }
 function watchVideo(on) { // the video is out of sight unless asked for; this is also how an advert's "Skip" button is reached
   $('#turntable').classList.toggle('watch', on); $('#ytbox').classList.toggle('watch', on);
@@ -176,7 +222,7 @@ function paintBar() {
   const btn = (label, text, fn) => el('button', { type: 'button', title: label, ariaLabel: label, onclick: (e) => { e.stopPropagation(); fn(); } }, text);
   bar.classList.toggle('playing', !deck.paused);
   bar.replaceChildren(recordEl(it), el('button', { type: 'button', className: 'np-name', title: 'Open the turntable', onclick: openTurntable }, el('b', {}, it.title || 'Untitled'), el('span', {}, it.audio.artist || '')),
-    btn('Play or pause', deck.paused ? '▶' : '❚❚', toggleSong), btn('Next song', '⏭', () => stepSong(1)), btn('Stop', '×', stopSong));
+    btn('Play or pause', deck.paused ? '▶' : '❚❚', toggleSong), btn('Next song', '⏭', () => stepSong(1)), volumeEl(), btn('Stop', '×', stopSong));
 }
 // a card's own record spins, and its button turns into pause, while its song is the one playing
 function paintCover(c) {
@@ -190,6 +236,8 @@ function paintPlayer() {
   if (!turntableOpen()) $('#ytbox').classList.remove('watch');
   t.classList.toggle('playing', on);
   const main = t.querySelector('.tt-key.main'); if (main) main.textContent = on ? '❚❚' : '▶';
+  const sh = t.querySelector('.tt-key.shuffle'); if (sh) { sh.classList.toggle('on', shuffle); sh.ariaPressed = String(shuffle); }
+  const rp = t.querySelector('.tt-key.repeat'); if (rp) { rp.classList.toggle('on', repeat !== 'off'); rp.textContent = repeat === 'one' ? '↻1' : '↻'; rp.title = `Repeat: ${repeat}`; }
   paintBar(); markPlaying();
 }
 
@@ -198,7 +246,7 @@ const on = (name, fn) => [songAudio, ytDeck].forEach((d) => d.addEventListener(n
 on('play', paintPlayer);
 on('pause', paintPlayer);
 on('error', () => { if (player.id) { deck.pause(); toast(deck === ytDeck ? 'YouTube will not play this video here. Press Open on its card.' : 'This song could not be played'); paintPlayer(); } });
-on('ended', () => { if (musicSongs().length > 1) stepSong(1); else paintPlayer(); });
+on('ended', () => stepSong(1, true));
 on('loadedmetadata', () => {
   const it = playingSong(); if (!it || !Number.isFinite(deck.duration)) return;
   const len = $('#turntable .tt-len'); if (len) len.textContent = songTime(deck.duration);
@@ -220,6 +268,7 @@ if ('mediaSession' in navigator) { // the keyboard's media keys and the system's
 addEventListener('keydown', (e) => {
   if (!turntableOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
   e.stopImmediatePropagation();
+  if (e.target.tagName === 'TEXTAREA') { if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); } return; } // typing a note
   if (e.key === 'Escape') { e.preventDefault(); if ($('#turntable').classList.contains('watch')) watchVideo(false); else closeTurntable(); }
   else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); toggleSong(); }
 }, true);

@@ -664,3 +664,28 @@ body:has(#turntable:not([hidden])){overflow:hidden} /* no page scrollbar behind 
 #ytbox.watch iframe{height:calc(100% - 170px);margin-top:20px}
 #turntable>.tt-watch{position:absolute;right:18px;top:14px;height:40px;padding:0 16px;border-radius:99px;border:1px solid #ffffff55;background:#00000080;color:inherit;cursor:pointer}
 .os-darwin #turntable>.tt-watch{right:70px}
+/* music: shuffle, repeat and volume */
+.tt-key.on{background:#fff;color:#141214;border-color:#fff}
+.tt-from{font-size:12px;min-height:1em}
+.vol{display:flex;align-items:center;gap:8px;font-size:13px}
+.vol input{width:120px;accent-color:var(--accent)}
+#nowplaying .vol span{display:none}
+#nowplaying .vol input{width:70px}
+#turntable.watch>.vol{pointer-events:auto}
+/* music: up next, notes, moods, sleep timer, sound ring */
+.tt-deck{position:relative}
+.tt-deck>.tt-wave{position:absolute;left:-10%;top:-10%;width:120%;height:120%;pointer-events:none}
+.tt-more{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.tt-chip{height:30px;padding:0 14px;border-radius:99px;border:1px solid #ffffff33;background:#ffffff12;color:inherit;font-size:12px;cursor:pointer}
+.tt-chip.on{background:#fff;color:#141214}
+#turntable>.tt-panel{position:absolute;right:18px;top:64px;bottom:18px;width:min(320px,86vw);overflow:auto;padding:16px;border-radius:18px;background:#141214f2;border:1px solid #ffffff22;text-align:left;z-index:2}
+#turntable>.tt-panel[hidden]{display:none}
+.tt-panel h3{font:italic 400 22px/1.2 var(--display);margin:4px 0 10px}
+.tt-queue button{display:block;width:100%;text-align:left;border:0;background:transparent;color:inherit;cursor:pointer;padding:8px 0;border-top:1px solid #ffffff1a}
+.tt-queue b{display:block;font-weight:500} .tt-queue span{font-size:12px;opacity:.65}
+.song-note{width:100%;resize:vertical;border-radius:12px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;padding:10px;margin:6px 0}
+#turntable .song-note{border-color:#ffffff33}
+.moods{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.mood{border:1px solid var(--line);background:transparent;color:inherit;border-radius:99px;padding:4px 12px;font-size:12px;cursor:pointer}
+.mood.on{background:var(--accent);border-color:var(--accent);color:#fff}
+@media(max-height:820px){#turntable{gap:1.4vh}#turntable .tt-deck{width:min(42vh,70vw)}}

@@ -149,7 +149,18 @@ The article text is kept, so it survives the page going offline.
 - Press ▶ on a card to play and ❚❚ to pause. The record spins on the card while you keep browsing.
 - Click the song's name in the player bar to open the turntable: a big record with the cover in the middle and across the background.
 - Space plays and pauses, Esc goes back, and your keyboard's media keys work.
+- Volume, shuffle and repeat (off, all, this song) are remembered.
+- **Playlists.** Open a collection that has songs and press "Play songs". Only those play, in the order shown. To put a song in a collection, give it a tag the collection looks for.
 - Songs make your library and its backups larger, like any other file you keep in it.
+
+On the turntable and in Music:
+
+- **Up next** lists what plays after this song. "Play next" on a song's detail view puts it at the front.
+- **Notes and moods.** Write why you saved a song and mark it chill, study, gym and so on. The Music section can show one mood, and search finds your notes.
+- **Hear again** suggests a song you saved over two weeks ago and have not played lately.
+- **Sleep timer:** 15, 30 or 60 minutes.
+- **Sound ring** moves around the record with song files. It cannot work for YouTube songs.
+- **YouTube playlists.** Paste a playlist link into "Add music from YouTube". Its songs (up to about 100) become a collection.
 
 **From YouTube:** use the ✦ menu and "Add music from YouTube", or open a saved YouTube link and press "Play as music". A link goes to Music by itself when YouTube files it under Music, including videos you saved earlier. "Keep as video" moves one back, and it stays there.
 

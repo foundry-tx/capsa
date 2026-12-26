@@ -102,3 +102,29 @@ test('the category is read from a YouTube video page', () => {
   assert.strictEqual(youtubeCategory('{"category":"Music","x":1}'), 'Music');
   assert.strictEqual(youtubeCategory('<html>a consent page</html>'), '');
 });
+
+test('the next song follows the order, and a finished song follows the repeat setting', () => {
+  const { shuffled, nextSong } = require('../renderer/playqueue');
+  const order = ['a', 'b', 'c'];
+  assert.strictEqual(nextSong(order, 'a', 1, 'off'), 'b');
+  assert.strictEqual(nextSong(order, 'a', -1, 'off'), 'c');
+  assert.strictEqual(nextSong(order, 'c', 1, 'off'), 'a'); // the button wraps around
+  assert.strictEqual(nextSong(order, 'c', 1, 'off', true), null); // the list is over
+  assert.strictEqual(nextSong(order, 'c', 1, 'all', true), 'a');
+  assert.strictEqual(nextSong(order, 'b', 1, 'one', true), 'b');
+  assert.strictEqual(nextSong(order, 'b', 1, 'one'), 'c'); // pressing next still moves on
+  assert.strictEqual(nextSong([], 'a', 1, 'all'), null);
+  const mixed = shuffled(['a', 'b', 'c', 'd'], 'c', () => 0);
+  assert.strictEqual(mixed[0], 'c');
+  assert.deepStrictEqual([...mixed].sort(), ['a', 'b', 'c', 'd']);
+});
+
+test('a playlist link and its page give the videos in order', () => {
+  const { youtubeListId } = require('../renderer/youtube');
+  const { youtubePlaylist } = require('../audio');
+  assert.strictEqual(youtubeListId('https://www.youtube.com/playlist?list=PLlEPIMmnOkuOlwEZc-oPww2eW3YrgKPMC'), 'PLlEPIMmnOkuOlwEZc-oPww2eW3YrgKPMC');
+  for (const url of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLlEPIMmnOkuOlwEZc', 'https://evil.test/playlist?list=PLlEPIMmnOkuOlwEZc', 'https://youtube.com/playlist?list=../x'])
+    assert.strictEqual(youtubeListId(url), '', url);
+  const html = '<title>Mix &amp; more - YouTube</title> "contentId":"aaaaaaaaaaa" "playlistVideoRenderer":{"videoId":"bbbbbbbbbbb" "contentId":"aaaaaaaaaaa" "contentId":"PLnotavideo12"';
+  assert.deepStrictEqual(youtubePlaylist(html), { title: 'Mix & more', ids: ['aaaaaaaaaaa', 'bbbbbbbbbbb'] });
+});

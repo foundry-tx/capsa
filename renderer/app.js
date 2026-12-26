@@ -264,7 +264,7 @@ function dateRange(q) {
 function matches(it, q) {
   const { rest, range } = dateRange(q);
   if (range && !(it.created >= range[0] && it.created < range[1])) return false;
-  const hay = `${it.title} ${isSealed(it) ? '' : it.text} ${it.url || ''} ${it.site || ''} ${it.summary || ''} ${(it.tags || []).join(' ')} ${it.type} ${it.kind || ''} ${sectionById(sectionOf(it)).name} ${it.ocr || ''} ${it.pdfText || ''} ${it.author || ''} ${it.imageKind || ''} ${it.video ? it.video.provider : ''}`.toLowerCase();
+  const hay = `${it.title} ${isSealed(it) ? '' : it.text} ${it.url || ''} ${it.site || ''} ${it.summary || ''} ${(it.moods || []).join(' ')} ${(it.tags || []).join(' ')} ${it.type} ${it.kind || ''} ${sectionById(sectionOf(it)).name} ${it.ocr || ''} ${it.pdfText || ''} ${it.author || ''} ${it.imageKind || ''} ${it.video ? it.video.provider : ''}`.toLowerCase();
   return rest.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w) || colorMatches(it, w)); // a color word like "blue" also finds blue-looking items
 }
 function visible() {
@@ -274,6 +274,7 @@ function visible() {
   if (state.view === 'sections' && state.section) list = list.filter((i) => sectionOf(i) === state.section);
   if (state.space) { const sp = db.spaces.find((s) => s.id === state.space); if (sp) list = list.filter((i) => matches(i, sp.rule)); }
   if (state.tag) list = list.filter((i) => i.tags?.includes(state.tag));
+  if (state.mood && state.view === 'sections' && state.section === 'music') list = list.filter((i) => i.moods?.includes(state.mood));
   if (state.type) list = list.filter((i) => i.type === state.type);
   if (state.query) list = list.filter((i) => matches(i, state.query));
   if (state.color) {
@@ -555,6 +556,11 @@ function render() {
     PALETTE.forEach((c) => f.append(el('i', { className: `dot${state.color === c ? ' on' : ''}`, style: `background:${c}`, onclick: () => { state.color = state.color === c ? null : c; syncSwatches(); render(); } })));
   }
   const shown = visible();
+  if (state.space || (state.view === 'sections' && state.section === 'music')) { // a collection of songs plays like a playlist
+    const songs = shown.filter((i) => i.kind === 'music' && i.audio);
+    if (state.view === 'sections') musicBar(f, live().filter((i) => i.kind === 'music' && i.audio));
+    if (songs.length) f.append(el('button', { className: 'pill play-all', onclick: () => playAll(songs) }, `▶ Play ${songs.length === 1 ? '1 song' : `${songs.length} songs`}`));
+  }
   const emptyNote = !shown.length && (state.view === 'top' ? 'Nothing pinned yet. Press ★ on a card to keep it here.' : state.view === 'trash' ? 'The Trash is empty.' : state.view === 'all' && live().length ? 'Nothing matches that. Try fewer words, or check the spelling.' : '');
   if (emptyNote) grid.append(el('p', { className: 'view-empty' }, emptyNote));
   paginate(shown, grid); // cards load a page at a time, so a library of any size stays fast
@@ -629,6 +635,7 @@ function openItem(it) {
     const row = el('div', { className: 'row' });
     if (it.url) row.append(el('button', { className: 'pill', onclick: () => window.mind.openExternal(it.url) }, 'Open'));
     if (it.localPath) row.append(el('button', { className: 'pill', onclick: async () => { const err = await window.mind.openPath(it.localPath); if (err) toast(err); } }, '▶ Play'));
+    if (it.audio) side.append(moodEl(it));
     musicButtons(it).forEach((b) => row.append(b));
     if (it.pdf && it.pdf.file) pdfButtons(it).forEach((b) => row.append(b));
     if (it.article) row.append(el('button', { className: 'pill ghost', onclick: () => readerView(it, side) }, 'Read'));

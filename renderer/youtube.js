@@ -12,17 +12,25 @@ function youtubeId(url) {
   else if (host === 'youtube.com' || host === 'youtube-nocookie.com') id = path[0] === 'watch' ? u.searchParams.get('v') : ['shorts', 'embed', 'live'].includes(path[0]) ? path[1] : '';
   return /^[\w-]{11}$/.test(id || '') ? id : '';
 }
+// The id of a playlist link (youtube.com/playlist?list=…), or ''. A video link that also names a list is just the video.
+function youtubeListId(url) {
+  let u; try { u = new URL(String(url)); } catch { return ''; }
+  const host = u.hostname.replace(/^(www|m|music)\./, ''), id = u.searchParams.get('list') || '';
+  return /^https?:$/.test(u.protocol) && host === 'youtube.com' && u.pathname === '/playlist' && /^[\w-]{10,60}$/.test(id) ? id : '';
+}
 // Saved links that are clearly songs go to Music by themselves; anything else can be moved there with a button.
 const looksLikeSong = (url, title = '', author = '') => /^https?:\/\/music\.youtube\.com\//i.test(url) || / - Topic$/.test(author)
   || /\b(official (music )?(video|audio)|lyric video|lyrics|full song|audio song)\b/i.test(title);
 
 const YT_ORIGIN = 'https://www.youtube-nocookie.com';
 class YouTubeDeck extends EventTarget {
-  constructor() { super(); this.frame = null; this.clear(); }
+  constructor() { super(); this.frame = null; this.level = 1; this.clear(); }
   clear() { this.paused = true; this.duration = NaN; this.time = 0; this.heard = false; this.error = null; clearInterval(this.hello); }
   emit(name) { this.dispatchEvent(new Event(name)); }
   send(data) { this.frame?.contentWindow?.postMessage(JSON.stringify({ id: 'capsa', channel: 'widget', ...data }), YT_ORIGIN); }
   command(func, ...args) { this.send({ event: 'command', func, args }); }
+  get volume() { return this.level; }
+  set volume(v) { this.level = v; this.command('setVolume', Math.round(v * 100)); }
   load(id, box) {
     this.clear();
     const f = document.createElement('iframe');
@@ -43,7 +51,7 @@ class YouTubeDeck extends EventTarget {
   receive(e) {
     if (!this.frame || e.source !== this.frame.contentWindow || e.origin !== YT_ORIGIN) return;
     let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (!this.heard) { this.heard = true; this.command('addEventListener', 'onStateChange'); this.command('addEventListener', 'onError'); }
+    if (!this.heard) { this.heard = true; this.command('addEventListener', 'onStateChange'); this.command('addEventListener', 'onError'); this.volume = this.level; }
     if (m.event === 'onError') { this.error = m.info; return this.emit('error'); }
     const info = m.event === 'onStateChange' ? { playerState: m.info } : m.info;
     if (!info || typeof info !== 'object') return;
@@ -54,4 +62,4 @@ class YouTubeDeck extends EventTarget {
     else if ((s === 2 || s === 0) && !this.paused) { this.paused = true; this.emit('pause'); if (s === 0) this.emit('ended'); }
   }
 }
-if (typeof module !== 'undefined') module.exports = { youtubeId, looksLikeSong, YouTubeDeck };
+if (typeof module !== 'undefined') module.exports = { youtubeListId, youtubeId, looksLikeSong, YouTubeDeck };

@@ -146,8 +146,9 @@ The article text is kept, so it survives the page going offline.
 
 - Add MP3, M4A, AAC, FLAC, Ogg, Opus or WAV files. Capsa keeps its own copy, so moving the original never breaks anything.
 - The title, artist, album and cover picture are read from the song file. A song without a cover gets its first letter on the record.
-- Press ▶ on a card. A record spins with the cover in the middle, and the cover fills the background. Pause and the record stops.
-- Close the turntable to keep listening while you browse. Space plays and pauses, Esc goes back, and your keyboard's media keys work.
+- Press ▶ on a card to play and ❚❚ to pause. The record spins on the card while you keep browsing.
+- Click the song's name in the player bar to open the turntable: a big record with the cover in the middle and across the background.
+- Space plays and pauses, Esc goes back, and your keyboard's media keys work.
 - Songs make your library and its backups larger, like any other file you keep in it.
 
 **From YouTube:** use the ✦ menu and "Add music from YouTube", or open a saved YouTube link and press "Play as music". A link goes to Music by itself when YouTube files it under Music, including videos you saved earlier. "Keep as video" moves one back, and it stays there.

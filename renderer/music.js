@@ -94,9 +94,11 @@ function recordEl(it) {
 function songCoverEl(it, big) {
   const box = el('div', { className: `song-cover${big ? ' big' : ''}` });
   if (it.image) box.append(el('div', { className: 'song-wall', style: `background-image:url("${it.image}")` }));
-  box.append(recordEl(it), el('button', { className: 'song-play', type: 'button', title: 'Play', ariaLabel: `Play ${it.title}`, onclick: (e) => { e.stopPropagation(); playSong(it); } }, '▶'));
+  const button = el('button', { className: 'song-play', type: 'button', onclick: (e) => { e.stopPropagation(); if (player.id === it.id) toggleSong(); else playSong(it, { show: false }); } });
+  button.dataset.title = it.title || '';
+  box.append(recordEl(it), button);
   box.dataset.song = it.id;
-  if (player.id === it.id && !deck.paused) box.classList.add('playing');
+  paintCover(box);
   return box;
 }
 
@@ -176,7 +178,13 @@ function paintBar() {
   bar.replaceChildren(recordEl(it), el('button', { type: 'button', className: 'np-name', title: 'Open the turntable', onclick: openTurntable }, el('b', {}, it.title || 'Untitled'), el('span', {}, it.audio.artist || '')),
     btn('Play or pause', deck.paused ? '▶' : '❚❚', toggleSong), btn('Next song', '⏭', () => stepSong(1)), btn('Stop', '×', stopSong));
 }
-const markPlaying = () => document.querySelectorAll('.song-cover').forEach((c) => c.classList.toggle('playing', c.dataset.song === player.id && !deck.paused));
+// a card's own record spins, and its button turns into pause, while its song is the one playing
+function paintCover(c) {
+  const on = c.dataset.song === player.id && !deck.paused, b = c.querySelector('.song-play');
+  c.classList.toggle('playing', on);
+  b.textContent = on ? '❚❚' : '▶'; b.title = on ? 'Pause' : 'Play'; b.ariaLabel = `${b.title} ${b.dataset.title}`;
+}
+const markPlaying = () => document.querySelectorAll('.song-cover').forEach(paintCover);
 function paintPlayer() {
   const t = $('#turntable'), on = !deck.paused;
   if (!turntableOpen()) $('#ytbox').classList.remove('watch');

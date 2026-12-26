@@ -45,9 +45,13 @@ function nearestColor(hex) {
 }
 const COLOR_WORDS = new Set([...COLOR_TABLE.flatMap(([n, f]) => [n.toLowerCase(), f]), 'grey']);
 // Does this item contain a (meaningful amount of the) named color? Powers searches like "blue" or "coral".
+// Colour names that people mostly type to mean the thing itself. Typed plainly they are ordinary words, so "coffee" does
+// not fill the results with every brown picture; "color:coffee" still asks for the colour.
+const THING_WORDS = new Set('apricot butter camel charcoal cherry chocolate coffee copper coral cream denim forest graphite lavender lemon lilac lime mint moss mustard olive peach plum rose royal rust sage salmon sand sky slate snow tan tangerine wine'.split(' '));
 // A colour word ("cobalt", "terracotta", "blue"), a hex code, or "color:<either>" finds pictures with that colour among
 // their main colours, judged by perceptual distance; a family word ("blue") also takes every shade of that family.
 function colorMatches(it, word) {
+  if (THING_WORDS.has(String(word).toLowerCase().trim())) return false;
   const target = Colour.colourTarget(word); if (!target) return false;
   if (Colour.itemDistance(it, target, 10) < Colour.MATCH(target)) return true;
   let w = String(word).toLowerCase().replace(/^colou?r:/, ''); if (w === 'grey') w = 'gray';

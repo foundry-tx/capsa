@@ -152,7 +152,7 @@ The article text is kept, so it survives the page going offline.
 
 **From YouTube:** use the ✦ menu and "Add music from YouTube", or open a saved YouTube link and press "Play as music". A link goes to Music by itself when YouTube files it under Music, including videos you saved earlier. "Keep as video" moves one back, and it stays there.
 
-- Capsa does not download anything from YouTube. It plays the song in YouTube's own player: the video is the turntable's background ("Watch video" shows it alone), and a small window of it stays on screen while you browse.
+- Capsa does not download anything from YouTube. It plays the song with YouTube's own player, kept out of sight so you see only the record. "Watch video" shows it, which is also how you skip an advert.
 - It needs the internet, may show ads, and some owners do not allow their videos to play inside other apps. "Open" plays those on YouTube.
 - Playing or adding a YouTube song contacts YouTube and Google.
 

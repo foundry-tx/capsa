@@ -145,13 +145,13 @@ function turntableOpen() { return !$('#turntable').hidden; }
 function openTurntable() {
   const it = playingSong(); if (!it) return;
   if (!$('#overlay').hidden) closeModal();
-  const t = $('#turntable'); t.hidden = false; t.classList.toggle('yt', !!it.audio.yt); watchVideo(false); $('#nowplaying').hidden = true;
+  const t = $('#turntable'); t.hidden = false; watchVideo(false); $('#nowplaying').hidden = true;
   const seek = el('input', { type: 'range', className: 'tt-seek', min: 0, max: 1000, value: 0, ariaLabel: 'Position in the song', oninput() { if (deck.duration) deck.currentTime = (this.value / 1000) * deck.duration; } });
   const btn = (cls, label, text, fn) => el('button', { type: 'button', className: cls, title: label, ariaLabel: label, onclick: fn }, text);
   t.replaceChildren(
     el('div', { className: 'tt-wall', style: it.image ? `background-image:url("${it.image}")` : '' }),
     btn('tt-close', 'Keep playing and go back (Esc)', '×', closeTurntable),
-    it.audio.yt ? btn('tt-watch', 'Show the video without the record', 'Watch video', () => watchVideo(!t.classList.contains('watch'))) : '',
+    it.audio.yt ? btn('tt-watch', 'Show the video instead of the record', 'Watch video', () => watchVideo(!t.classList.contains('watch'))) : '',
     el('div', { className: 'tt-deck' }, recordEl(it), el('div', { className: 'tt-arm' }, el('i'))),
     el('div', { className: 'tt-info' }, el('h2', {}, it.title || 'Untitled'), el('p', {}, (it.audio.yt ? it.audio.artist : it.text) || '')),
     el('div', { className: 'tt-bar' }, el('span', { className: 'tt-now' }, '0:00'), seek, el('span', { className: 'tt-len' }, songTime(it.audio.duration))),
@@ -161,7 +161,7 @@ function openTurntable() {
       btn('tt-key', 'Next song', '⏭', () => stepSong(1))));
   paintPlayer(); t.querySelector('.tt-key.main').focus();
 }
-function watchVideo(on) { // the video alone, or behind the record; also how an advert's "Skip" button is reached
+function watchVideo(on) { // the video is out of sight unless asked for; this is also how an advert's "Skip" button is reached
   $('#turntable').classList.toggle('watch', on); $('#ytbox').classList.toggle('watch', on);
   const b = $('#turntable .tt-watch'); if (b) b.textContent = on ? 'Show record' : 'Watch video';
 }
@@ -179,7 +179,7 @@ function paintBar() {
 const markPlaying = () => document.querySelectorAll('.song-cover').forEach((c) => c.classList.toggle('playing', c.dataset.song === player.id && !deck.paused));
 function paintPlayer() {
   const t = $('#turntable'), on = !deck.paused;
-  $('#ytbox').classList.toggle('mini', !turntableOpen()); $('#ytbox').classList.toggle('back', turntableOpen());
+  if (!turntableOpen()) $('#ytbox').classList.remove('watch');
   t.classList.toggle('playing', on);
   const main = t.querySelector('.tt-key.main'); if (main) main.textContent = on ? '❚❚' : '▶';
   paintBar(); markPlaying();

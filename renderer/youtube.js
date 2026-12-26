@@ -26,7 +26,7 @@ class YouTubeDeck extends EventTarget {
   load(id, box) {
     this.clear();
     const f = document.createElement('iframe');
-    f.src = `${YT_ORIGIN}/embed/${encodeURIComponent(id)}?enablejsapi=1&autoplay=1&playsinline=1&rel=0&fs=0`;
+    f.src = `${YT_ORIGIN}/embed/${encodeURIComponent(id)}?enablejsapi=1&autoplay=1&playsinline=1&rel=0&fs=0&controls=0&iv_load_policy=3`;
     f.allow = 'autoplay; encrypted-media'; f.title = 'YouTube player';
     f.onload = () => { // the player only reports back once it has been asked, and is not always ready at once
       let tries = 0; clearInterval(this.hello);

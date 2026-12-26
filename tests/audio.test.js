@@ -77,3 +77,21 @@ test('a request for part of a song gets exactly that part', async () => {
   assert.strictEqual(await part.text(), '345');
   assert.strictEqual(await serveRange(f, null, {}, require('stream').Readable).text(), '0123456789');
 });
+
+test('a YouTube link gives its video id, and nothing else does', () => {
+  const { youtubeId, looksLikeSong } = require('../renderer/youtube');
+  for (const url of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=abc', 'https://youtu.be/dQw4w9WgXcQ?t=4', 'https://music.youtube.com/watch?v=dQw4w9WgXcQ', 'https://m.youtube.com/shorts/dQw4w9WgXcQ'])
+    assert.strictEqual(youtubeId(url), 'dQw4w9WgXcQ', url);
+  for (const url of ['https://youtube.com.evil.test/watch?v=dQw4w9WgXcQ', 'https://vimeo.com/123', 'https://youtube.com/watch?v=short', 'https://youtube.com/@channel', 'javascript:alert(1)', 'not a link'])
+    assert.strictEqual(youtubeId(url), '', url);
+  assert.ok(looksLikeSong('https://music.youtube.com/watch?v=dQw4w9WgXcQ'));
+  assert.ok(looksLikeSong('https://youtu.be/x', 'Song (Official Video)'));
+  assert.ok(looksLikeSong('https://youtu.be/x', 'Song', 'Band - Topic'));
+  assert.ok(!looksLikeSong('https://youtu.be/x', 'How to fix a bike'));
+});
+
+test('a YouTube song from a sync folder may only name a video id', () => {
+  const song = (audio) => sanitizeData({ items: [{ id: 'a', type: 'link', kind: 'music', created: 1, audio }] }, {}).items[0].audio;
+  assert.ok(song({ yt: 'dQw4w9WgXcQ' }));
+  for (const bad of [{ yt: '../../etc' }, { yt: 'dQw4w9WgXcQ?x=1' }, { yt: 'dQw4w9WgXcQ', file: 'file:///etc/passwd' }]) assert.strictEqual(song(bad), undefined);
+});

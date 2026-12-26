@@ -476,6 +476,17 @@ ipcMain.handle('audio:add', async (_e, p) => {
     return { ok: true, ...stored, ...info, cover, ext, name: path.basename(p), created: Date.now() };
   } catch (e) { return { ok: false, error: `Could not add it: ${e.message}` }; }
 });
+// The title, channel and picture of a YouTube video, from YouTube's public "oEmbed" answer. Only an id is accepted, never a link.
+ipcMain.handle('youtube:info', async (_e, id) => {
+  id = String(id || ''); if (!/^[\w-]{11}$/.test(id)) return {};
+  const out = { title: '', author: '', image: '' };
+  try {
+    const res = await net.fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`, { headers: UA, signal: AbortSignal.timeout(FETCH_MS) });
+    if (res.ok) { const j = JSON.parse((await readCapped(res, 100_000)).toString('utf8')); out.title = String(j.title || '').slice(0, 300); out.author = String(j.author_name || '').slice(0, 300); }
+  } catch { /* offline: the song is saved without its name, and still plays later */ }
+  for (const size of ['maxresdefault', 'mqdefault']) { const got = await cacheImage(`https://i.ytimg.com/vi/${id}/${size}.jpg`); if (got.startsWith('mind-media:')) { out.image = got; break; } } // not every video has the large one
+  return out;
+});
 // Open in the computer's own PDF app, under its real name (our stored copy is named by content).
 ipcMain.handle('pdf:open', async (_e, { url, name }) => {
   const f = mediaFile(url, /\.pdf$/i); if (!f) return 'The PDF file was not found.';
@@ -583,6 +594,8 @@ if (gotLock) app.whenReady().then(() => { // a second copy must not open the dat
   ses.setPermissionRequestHandler((wc, perm, cb, details) => cb(ALLOWED_PERMISSIONS.has(perm) && fromApp(details.requestingUrl || wc.getURL())));
   ses.setPermissionCheckHandler((wc, perm, _origin, details) => ALLOWED_PERMISSIONS.has(perm) && fromApp((details && details.requestingUrl) || (wc && wc.getURL()) || ''));
   ses.setDevicePermissionHandler(() => false);
+  // YouTube's player refuses to start (error 153) unless it is told which app embeds it; a window loaded from disk says nothing.
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/*'] }, (d, cb) => cb({ requestHeaders: { ...d.requestHeaders, Referer: 'https://io.github.foundry-tx.capsa/' } }));
   media = new Media(path.join(dataDir(), 'media'));
   protocol.handle('mind-media', (req) => {
     const file = media.path(decodeURIComponent(new URL(req.url).pathname.replace(/^\//, '')));

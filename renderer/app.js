@@ -206,6 +206,7 @@ JOB_STAGES.fetch = async (item) => {
     if (m.image) item.color = await dominantColor(m.image);
   } else { item.tags = [...new Set([...(item.tags || []), 'link', new URL(url).hostname.replace(/^www\./, '').split('.')[0]])]; await tagVideoByUrl(item); }
   if (keepTitle) item.title = keepTitle;
+  if (youtubeId(url) && looksLikeSong(url, item.title)) await makeYouTubeSong(item); // a clear song goes to Music
   if (!item.image && !item.video && !item.pdf && !item.noShot && (m.ok ? m.fileKind !== 'image' && !m.fileKind : /^HTTP (4|5)\d\d/.test(m.error || ''))) enqueue(item.id, 'shot'); // no picture (or the page refused a plain fetch): take one of the page in a real browser
   delete item.fetching; delete item.fetchFailed; autoSection(item); dirty.add(item.id);
   enhance(item, true); detectQueue(); pdfQueue();
@@ -403,7 +404,7 @@ function openPalette() {
     { label: 'Constellation', hint: 'explore', run: to({ view: 'graph' }) }, { label: 'Rhythm', hint: 'explore', run: to({ view: 'insights' }) },
     { label: 'Seal a time capsule', hint: 'new', run: newCapsule }, { label: 'Focus Room', hint: 'write', run: () => openFocusRoom(saveNote('', '')) },
     { label: 'Export view as a web page', hint: 'share', run: exportPage },
-    { label: 'Pick a color from the screen', hint: 'detect', run: pickScreenColor }, { label: 'Add video files…', hint: 'video', run: addVideoFiles }, { label: 'Add music…', hint: 'music', run: addSongFiles }, { label: 'Add PDF files…', hint: 'pdf', run: addPdfFiles },
+    { label: 'Pick a color from the screen', hint: 'detect', run: pickScreenColor }, { label: 'Add video files…', hint: 'video', run: addVideoFiles }, { label: 'Add music…', hint: 'music', run: addSongFiles }, { label: 'Add music from YouTube…', hint: 'music', run: addYouTubeSong }, { label: 'Add PDF files…', hint: 'pdf', run: addPdfFiles },
     { label: 'Find quotes in my notes', hint: 'detect', run: findQuotesInNotes }, { label: 'Re-scan images and text (colors, kinds, OCR)', hint: 'detect', run: rescanAll },
     { label: 'Sections', hint: 'go to', run: to({ view: 'sections', section: null }) },
     ...sectionList().map((s) => ({ label: `Section: ${s.name}`, hint: s.icon, run: to({ view: 'sections', section: s.id }) })),
@@ -628,7 +629,7 @@ function openItem(it) {
     const row = el('div', { className: 'row' });
     if (it.url) row.append(el('button', { className: 'pill', onclick: () => window.mind.openExternal(it.url) }, 'Open'));
     if (it.localPath) row.append(el('button', { className: 'pill', onclick: async () => { const err = await window.mind.openPath(it.localPath); if (err) toast(err); } }, '▶ Play'));
-    if (it.audio) row.append(el('button', { className: 'pill', onclick: () => playSong(it) }, '▶ Play'));
+    musicButtons(it).forEach((b) => row.append(b));
     if (it.pdf && it.pdf.file) pdfButtons(it).forEach((b) => row.append(b));
     if (it.article) row.append(el('button', { className: 'pill ghost', onclick: () => readerView(it, side) }, 'Read'));
     if (it.type === 'link') row.append(el('button', { className: 'pill ghost', onclick: () => changePicture(it) }, it.image ? 'Change picture' : 'Add picture'));

@@ -25,6 +25,7 @@ Capsa is an independent open-source project. It is not affiliated with any other
 - [Organising](#organising)
 - [Smart cards](#smart-cards)
 - [Notes and writing](#notes-and-writing)
+- [Music](#music)
 - [PDFs](#pdfs)
 - [What Capsa sees in your pictures](#what-capsa-sees-in-your-pictures)
 - [Optional AI](#optional-ai)
@@ -51,6 +52,7 @@ Capsa is an independent open-source project. It is not affiliated with any other
 - **Quotes and highlights.** Text in quotation marks becomes a quote, with its author when one is given. Other selected text becomes a highlight linked to where it came from.
 - **Colour palettes.** Type a few colour codes like `#E07A5F #3D405B #81B29A` and they become a palette card. Click a colour to copy it.
 - **PDFs** and local video files.
+- **Music.** Drop songs on the window, or use the ✦ menu and "Add music". See [Music](#music).
 - **Imports:** browser bookmarks (folders become tags), Markdown and text notes, and folders of pictures. Exports from other tools also work:
   CSV files (Raindrop, Pocket, spreadsheets, mymind-style tables) and JSON files (Karakeep, Pocket, plain lists). Capsa matches columns by name,
   and keeps each item's tags, note, folder and original date. Choose them under Import in the command menu. A CSV or JSON from a tool Capsa does not
@@ -139,6 +141,14 @@ The article text is kept, so it survives the page going offline.
 - Focus mode (`Ctrl+Shift+F`): full-screen writing with a word goal and soft background sound.
 - A tasks hub collects every `- [ ]` checkbox from every note. `Ctrl+D` opens today's daily note.
 - Time capsules: notes hidden until a date you choose (hidden in the app, not encrypted).
+
+## Music
+
+- Add MP3, M4A, AAC, FLAC, Ogg, Opus or WAV files. Capsa keeps its own copy, so moving the original never breaks anything.
+- The title, artist, album and cover picture are read from the song file. A song without a cover gets its first letter on the record.
+- Press ▶ on a card. A record spins with the cover in the middle, and the cover fills the background. Pause and the record stops.
+- Close the turntable to keep listening while you browse. Space plays and pauses, Esc goes back, and your keyboard's media keys work.
+- Songs make your library and its backups larger, like any other file you keep in it.
 
 ## PDFs
 

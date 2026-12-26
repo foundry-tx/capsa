@@ -144,6 +144,7 @@ function classify(it) {
   if (host) secs.forEach((s) => (s.domains || []).forEach((d) => { if (host === d || host.endsWith(`.${d}`)) add(s.id, 6); }));
   if (it.kind === 'product') add('shopping', 5);
   if (it.kind === 'video') add('video', 5);
+  if (it.kind === 'music') add('music', 12);                                        // a song stays in Music, whatever its cover shows
   if (it.kind === 'recipe') add('food', 5);
   if (it.kind === 'book') add('reading', 4);
   secs.forEach((s) => (s.keywords || []).forEach((k) => {

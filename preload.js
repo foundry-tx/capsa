@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('mind', {
   storeImage: inv('media:put'),
   ocr: inv('ocr:run'),
   ocrData: inv('ocr:data'),
+  audioPick: inv('audio:pick'),
+  audioAdd: inv('audio:add'),
   pdfPick: inv('pdf:pick'),
   pdfAdd: inv('pdf:add'),
   pdfOpen: inv('pdf:open'),

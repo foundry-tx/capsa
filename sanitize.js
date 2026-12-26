@@ -93,6 +93,10 @@ function sanitizeItem(raw, opts = {}) {
     const p = plain(it.pdf, 5000);
     if (p && typeof p.file === 'string' && /^mind-media:\/\/f\/[\w.-]+\.pdf$/i.test(p.file)) it.pdf = p; else delete it.pdf;
   }
+  if ('audio' in it) {
+    const a = plain(it.audio, 5000);
+    if (a && typeof a.file === 'string' && /^mind-media:\/\/f\/[\w.-]+\.(mp3|m4a|aac|ogg|oga|opus|flac|wav)$/i.test(a.file)) it.audio = a; else delete it.audio;
+  }
   if ('video' in it) { const v = plain(it.video, 5000); if (v) { if (v.thumb && !(typeof v.thumb === 'string' && /^https?:\/\//i.test(v.thumb))) delete v.thumb; it.video = v; } else delete it.video; }
   for (const k of ['detected']) if (k in it) { const v = plain(it[k], 50000); if (v) it[k] = v; else delete it[k]; }
   // typed details from a page: a known @type and short plain values only (strings, numbers, short string lists, a rating)
@@ -115,7 +119,7 @@ function sanitizeItem(raw, opts = {}) {
   if (it.localPath && !(typeof it.localPath === 'string' && opts.isLocalVideo && opts.isLocalVideo(it.localPath))) delete it.localPath;
 
   // anything else we do not know about must be small and plain
-  const known = new Set([...STRING_FIELDS, ...NUMBER_FIELDS, ...BOOL_FIELDS, ...ARRAY_FIELDS, 'id', 'type', 'created', 'updated', 'pdf', 'video', 'detected', 'entity', 'swatches', 'gone']);
+  const known = new Set([...STRING_FIELDS, ...NUMBER_FIELDS, ...BOOL_FIELDS, ...ARRAY_FIELDS, 'id', 'type', 'created', 'updated', 'pdf', 'audio', 'video', 'detected', 'entity', 'swatches', 'gone']);
   for (const k of Object.keys(it)) {
     if (known.has(k)) continue;
     const v = it[k];

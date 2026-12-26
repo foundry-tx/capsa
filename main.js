@@ -9,6 +9,7 @@ const { Readable } = require('stream');
 const { Store } = require('./store');
 const { sanitizeData, sanitizeItem } = require('./sanitize');
 const { Media, EXT, MIME, TOO_BIG_SVG } = require('./media');
+const { AUDIO_EXT, AUDIO_MIME, looksLikeAudio, readAudioInfo, serveRange } = require('./audio');
 const { scan } = require('./importers');
 const ocr = require('./ocr');
 const { pathToFileURL, fileURLToPath } = require('url');
@@ -120,7 +121,7 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 // Images live as files on disk and are served to the UI through this private scheme.
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'mind-media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: 'mind-media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }, // "stream" lets songs play
   { scheme: 'mind-local', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   { scheme: 'mind-model', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: 'mind-pdf', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -457,6 +458,24 @@ ipcMain.handle('pdf:add', async (_e, p) => {
   if (!head.subarray(0, n).includes('%PDF-')) return { ok: false, error: 'That file does not look like a real PDF.' };
   try { return { ok: true, ...(await media.putFile(p, 'pdf')), name: path.basename(p), created: fs.statSync(p).mtimeMs }; } catch (e) { return { ok: false, error: `Could not copy it: ${e.message}` }; }
 });
+/* ---------- music ---------- */
+ipcMain.handle('audio:pick', async () => {
+  const r = await dialog.showOpenDialog({ title: 'Choose songs', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Music', extensions: AUDIO_EXT }] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle('audio:add', async (_e, p) => {
+  p = String(p || '');
+  const ext = path.extname(p).slice(1).toLowerCase();
+  try {
+    if (!AUDIO_EXT.includes(ext) || isUnc(p) || !path.isAbsolute(p) || !fs.statSync(p).isFile()) return { ok: false, error: 'That is not a music file.' };
+    const fd = fs.openSync(p, 'r'), head = Buffer.alloc(16); const n = fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
+    if (!looksLikeAudio(head.subarray(0, n), ext)) return { ok: false, error: 'That file does not look like real music.' };
+    const stored = await media.putFile(p, ext); // a copy is kept in your library, so the song still plays if the original moves
+    const { picture, ...info } = readAudioInfo(p);
+    let cover = ''; if (picture) { try { cover = media.put(picture.data, picture.mime === 'image/png' ? 'png' : 'jpg'); } catch { /* a cover too large to open is left out */ } }
+    return { ok: true, ...stored, ...info, cover, ext, name: path.basename(p), created: Date.now() };
+  } catch (e) { return { ok: false, error: `Could not add it: ${e.message}` }; }
+});
 // Open in the computer's own PDF app, under its real name (our stored copy is named by content).
 ipcMain.handle('pdf:open', async (_e, { url, name }) => {
   const f = mediaFile(url, /\.pdf$/i); if (!f) return 'The PDF file was not found.';
@@ -574,6 +593,8 @@ if (gotLock) app.whenReady().then(() => { // a second copy must not open the dat
         const h = new Headers(r.headers); h.set('content-type', 'application/pdf'); h.set('access-control-allow-origin', '*'); Object.entries(SAFE).forEach(([k, v]) => h.set(k, v)); return new Response(r.body, { status: r.status, headers: h });
       });
     }
+    const sound = AUDIO_MIME[path.extname(file).slice(1).toLowerCase()];
+    if (sound) return serveRange(file, req.headers.get('range'), { ...SAFE, 'content-type': sound, 'access-control-allow-origin': '*' }, Readable); // songs are streamed, so the player can jump to any moment
     const big = media.oversize(path.basename(file)); // a picture too large to open safely is never handed to the window, which would be killed trying to draw it
     if (big) return new Response(TOO_BIG_SVG(big), { headers: { ...SAFE, 'content-type': 'image/svg+xml', 'access-control-allow-origin': '*' } });
     return new Response(fs.readFileSync(file), { headers: { ...SAFE, 'content-type': MIME[path.extname(file).slice(1)] || 'application/octet-stream', 'access-control-allow-origin': '*', 'cache-control': 'max-age=31536000' } });

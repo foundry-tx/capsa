@@ -1,0 +1,79 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const tmp = require('./helpers/tmp');
+const { AUDIO_EXT, looksLikeAudio, readAudioInfo, byteRange, serveRange } = require('../audio');
+const { sanitizeData } = require('../sanitize');
+
+const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+const le32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
+const save = (name, buf) => { const f = path.join(tmp(), name); fs.writeFileSync(f, buf); return f; };
+const syncsafe = (n) => Buffer.from([(n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127]);
+const frame = (id, body) => Buffer.concat([Buffer.from(id), u32(body.length), Buffer.alloc(2), body]);
+const id3 = (...frames) => { const body = Buffer.concat(frames); return Buffer.concat([Buffer.from('ID3'), Buffer.from([3, 0, 0]), syncsafe(body.length), body]); };
+
+test('an MP3 gives its title, artist, album and cover', () => {
+  const f = save('a.mp3', id3(
+    frame('TIT2', Buffer.concat([Buffer.from([1, 0xff, 0xfe]), Buffer.from('Fly Away', 'utf16le')])),
+    frame('TPE1', Buffer.concat([Buffer.from([3]), Buffer.from('Léo')])),
+    frame('TALB', Buffer.concat([Buffer.from([0]), Buffer.from('Notebooks', 'latin1')])),
+    frame('APIC', Buffer.concat([Buffer.from([0]), Buffer.from('image/jpeg\0'), Buffer.from([3]), Buffer.from('front\0'), jpg]))));
+  const r = readAudioInfo(f);
+  assert.deepStrictEqual([r.title, r.artist, r.album, r.picture.mime], ['Fly Away', 'Léo', 'Notebooks', 'image/jpeg']);
+  assert.ok(r.picture.data.equals(jpg));
+});
+
+test('a FLAC file gives its comments', () => {
+  const lines = ['TITLE=Water', 'artist=Vinci'].map((s) => Buffer.concat([le32(Buffer.byteLength(s)), Buffer.from(s)]));
+  const comments = Buffer.concat([le32(0), le32(lines.length), ...lines]);
+  const f = save('a.flac', Buffer.concat([Buffer.from('fLaC'), Buffer.from([0x84, 0, 0, comments.length]), comments]));
+  const r = readAudioInfo(f);
+  assert.deepStrictEqual([r.title, r.artist, r.picture], ['Water', 'Vinci', null]);
+});
+
+test('an M4A file with its details after the sound is read', () => {
+  const atom = (type, ...body) => { const b = Buffer.concat(body); return Buffer.concat([u32(b.length + 8), Buffer.from(type, 'latin1'), b]); };
+  const data = (v) => atom('data', Buffer.alloc(8), v);
+  const ilst = atom('ilst', atom('\xa9nam', data(Buffer.from('Wings'))), atom('covr', data(jpg)));
+  const f = save('a.m4a', Buffer.concat([atom('ftyp', Buffer.from('M4A ')), atom('mdat', Buffer.alloc(5000)), atom('moov', atom('udta', atom('meta', Buffer.alloc(4), ilst)))]));
+  const r = readAudioInfo(f);
+  assert.strictEqual(r.title, 'Wings');
+  assert.ok(r.picture.data.equals(jpg));
+});
+
+test('damaged or made-up files give no details and do not crash', () => {
+  for (const buf of [Buffer.alloc(0), Buffer.from('ID3'), id3(Buffer.from('TIT2\xff\xff\xff\xff\0\0', 'latin1')), Buffer.concat([Buffer.from('fLaC'), Buffer.alloc(6, 255)]),
+    Buffer.concat([u32(16), Buffer.from('ftypM4A '), u32(0), u32(9999999), Buffer.from('moov')]), Buffer.from('OggS OpusTags\xff\xff\xff\xff', 'latin1')]) {
+    const r = readAudioInfo(save('x.mp3', buf));
+    assert.deepStrictEqual([r.title, r.picture], ['', null]);
+  }
+});
+
+test('a file is judged by its first bytes, not only its name', () => {
+  assert.ok(looksLikeAudio(Buffer.from('ID3\x03\x00'), 'mp3'));
+  assert.ok(looksLikeAudio(Buffer.from('OggS'), 'opus'));
+  assert.ok(looksLikeAudio(Buffer.from('RIFF1234WAVE'), 'wav'));
+  for (const ext of AUDIO_EXT) assert.ok(!looksLikeAudio(Buffer.from('MZ\x90\x00this is a program'), ext), ext);
+});
+
+test('a song from a sync folder or backup may only point at a stored sound file', () => {
+  const song = (file) => sanitizeData({ items: [{ id: 'a', type: 'link', kind: 'music', created: 1, audio: { file } }] }, {}).items[0].audio;
+  assert.ok(song('mind-media://f/abc123.mp3'));
+  for (const bad of ['https://example.com/a.mp3', 'file:///etc/passwd', 'mind-media://f/abc.exe']) assert.strictEqual(song(bad), undefined, bad);
+});
+
+test('a request for part of a song gets exactly that part', async () => {
+  assert.deepStrictEqual(byteRange('bytes=100-', 1000), { start: 100, end: 999 });
+  assert.deepStrictEqual(byteRange('bytes=0-9999', 1000), { start: 0, end: 999 });
+  assert.deepStrictEqual(byteRange('bytes=-10', 1000), { start: 990, end: 999 });
+  assert.strictEqual(byteRange('', 1000), null);
+  assert.strictEqual(byteRange('bytes=2000-', 1000), false);
+  const f = save('a.mp3', Buffer.from('0123456789'));
+  const part = serveRange(f, 'bytes=3-5', {}, require('stream').Readable);
+  assert.strictEqual(part.status, 206);
+  assert.strictEqual(part.headers.get('content-range'), 'bytes 3-5/10');
+  assert.strictEqual(await part.text(), '345');
+  assert.strictEqual(await serveRange(f, null, {}, require('stream').Readable).text(), '0123456789');
+});

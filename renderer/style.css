@@ -607,3 +607,48 @@ body::after{content:"";position:fixed;inset:0;z-index:90;pointer-events:none;opa
 .card.gone:not(:has(img)) .pad{padding-top:44px} /* a card without a picture has no room above its title, so make some */
 .card.gone::after{content:'Page gone';position:absolute;left:10px;top:10px;padding:3px 10px 4px;border-radius:99px;background:color-mix(in srgb,var(--bg,#14100f) 82%,transparent);border:1px solid var(--accent);color:var(--accent);font:italic 400 14px 'Instrument Serif',serif;pointer-events:none;z-index:2}
 .gonenote{margin:10px 0;padding:10px 14px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent);border-radius:0 10px 10px 0;font-size:13.5px;line-height:1.5}
+
+/* ---------- music: the record, the turntable and the small player ---------- */
+.vinyl{position:relative;aspect-ratio:1;border-radius:50%;flex:none;box-shadow:0 18px 40px -12px #000a;
+  background:radial-gradient(circle,transparent 30%,#0006 31%,transparent 33%),conic-gradient(from 20deg,transparent 0 8%,#ffffff1c 13%,transparent 20% 52%,#ffffff14 62%,transparent 70%),repeating-radial-gradient(circle,#17171a 0 2px,#0b0b0d 2px 4px)}
+.vinyl-label{position:absolute;inset:23%;border-radius:50%;overflow:hidden;display:grid;place-items:center;container-type:size;background:linear-gradient(135deg,var(--accent),#3a0d16);color:#fff}
+.vinyl-label img{width:100%;height:100%;object-fit:cover;display:block}
+.vinyl-label span{font:italic 400 48cqw/1 var(--display)}
+.vinyl-hole{position:absolute;left:50%;top:50%;width:5%;height:5%;margin:-2.5% 0 0 -2.5%;border-radius:50%;background:#e9e4dc;box-shadow:0 0 0 2px #0008}
+@keyframes vinyl-spin{to{transform:rotate(360deg)}}
+.song-cover .vinyl,#turntable .vinyl,#nowplaying .vinyl{animation:vinyl-spin 1.8s linear infinite;animation-play-state:paused}
+.song-cover.playing .vinyl,#turntable.playing .vinyl,#nowplaying.playing .vinyl{animation-play-state:running}
+.song-cover{position:relative;aspect-ratio:1;display:grid;place-items:center;overflow:hidden;background:#141214}
+.song-cover.big{width:min(100%,420px);margin:auto;border-radius:18px}
+.song-wall{position:absolute;inset:-12%;background-size:cover;background-position:center;filter:blur(22px) brightness(.55) saturate(1.3)}
+.song-cover .vinyl{width:82%}
+.song-play{position:absolute;right:10px;bottom:10px;width:44px;height:44px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:15px;cursor:pointer;box-shadow:0 8px 20px -6px #000a;z-index:1}
+#turntable{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.2vh;padding:44px 24px 24px;background:#0d0b0c;color:#f6f1ea;overflow:hidden;-webkit-app-region:no-drag}
+#turntable[hidden],#nowplaying[hidden]{display:none}
+#turntable>*{position:relative}
+#turntable>.tt-wall{position:absolute;inset:-8%;background:radial-gradient(circle at 50% 40%,#4a1520,#0d0b0c 70%);background-size:cover;background-position:center;filter:blur(38px) brightness(.45) saturate(1.35)}
+.tt-deck{width:min(52vh,78vw,520px);aspect-ratio:1;flex:none}
+.tt-deck>.vinyl{width:100%}
+.tt-arm{position:absolute;top:-2%;right:-6%;width:6%;height:58%;transform-origin:50% 6%;transform:rotate(-8deg);transition:transform .7s var(--ease);pointer-events:none}
+#turntable.playing .tt-arm{transform:rotate(24deg)}
+.tt-arm::before{content:"";position:absolute;left:38%;top:6%;width:24%;height:84%;border-radius:8px;background:linear-gradient(90deg,#8d8a86,#f1ede7,#8d8a86)}
+.tt-arm::after{content:"";position:absolute;left:0;top:0;width:100%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#f1ede7 25%,#6f6c69 70%)}
+.tt-arm i{position:absolute;left:12%;bottom:0;width:76%;height:13%;border-radius:4px;background:var(--accent)}
+.tt-info{text-align:center;max-width:min(90vw,720px)}
+.tt-info h2{font:italic 400 clamp(28px,4.5vh,44px)/1.1 var(--display);overflow-wrap:anywhere}
+.tt-info p{opacity:.75;margin-top:4px}
+.tt-bar{display:flex;align-items:center;gap:12px;width:min(90vw,560px);font-size:12px;font-variant-numeric:tabular-nums}
+.tt-seek{flex:1;accent-color:var(--accent)}
+.tt-keys{display:flex;align-items:center;gap:18px}
+.tt-key{width:48px;height:48px;border-radius:50%;border:1px solid #ffffff33;background:#ffffff12;color:inherit;font-size:16px;cursor:pointer}
+.tt-key.main{width:64px;height:64px;background:var(--accent);border-color:var(--accent);font-size:19px}
+#turntable>.tt-close{position:absolute;left:18px;top:14px;width:40px;height:40px;border-radius:50%;border:1px solid #ffffff33;background:#ffffff12;color:inherit;font-size:22px;cursor:pointer}
+.os-darwin #turntable>.tt-close{left:auto;right:18px}
+#nowplaying{position:fixed;left:18px;bottom:18px;z-index:40;display:flex;align-items:center;gap:8px;padding:8px 12px 8px 8px;max-width:min(92vw,420px);border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--text);box-shadow:0 14px 40px -14px #0009}
+#nowplaying .vinyl{width:46px;box-shadow:none}
+#nowplaying button{border:0;background:transparent;color:inherit;cursor:pointer;width:30px;height:30px;border-radius:50%;flex:none}
+#nowplaying .np-name{width:auto;height:auto;flex:1;min-width:0;text-align:left;border-radius:8px}
+.np-name b,.np-name span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.np-name b{font:400 18px/1.1 var(--display)} .np-name span{font-size:11px;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.song-cover .vinyl,#turntable .vinyl,#nowplaying .vinyl{animation:none}.tt-arm{transition:none}}
+body:has(#turntable:not([hidden])){overflow:hidden} /* no page scrollbar behind the turntable */

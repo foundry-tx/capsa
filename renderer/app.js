@@ -403,7 +403,7 @@ function openPalette() {
     { label: 'Constellation', hint: 'explore', run: to({ view: 'graph' }) }, { label: 'Rhythm', hint: 'explore', run: to({ view: 'insights' }) },
     { label: 'Seal a time capsule', hint: 'new', run: newCapsule }, { label: 'Focus Room', hint: 'write', run: () => openFocusRoom(saveNote('', '')) },
     { label: 'Export view as a web page', hint: 'share', run: exportPage },
-    { label: 'Pick a color from the screen', hint: 'detect', run: pickScreenColor }, { label: 'Add video files…', hint: 'video', run: addVideoFiles }, { label: 'Add PDF files…', hint: 'pdf', run: addPdfFiles },
+    { label: 'Pick a color from the screen', hint: 'detect', run: pickScreenColor }, { label: 'Add video files…', hint: 'video', run: addVideoFiles }, { label: 'Add music…', hint: 'music', run: addSongFiles }, { label: 'Add PDF files…', hint: 'pdf', run: addPdfFiles },
     { label: 'Find quotes in my notes', hint: 'detect', run: findQuotesInNotes }, { label: 'Re-scan images and text (colors, kinds, OCR)', hint: 'detect', run: rescanAll },
     { label: 'Sections', hint: 'go to', run: to({ view: 'sections', section: null }) },
     ...sectionList().map((s) => ({ label: `Section: ${s.name}`, hint: s.icon, run: to({ view: 'sections', section: s.id }) })),
@@ -498,7 +498,7 @@ function cardEl(it) {
   if (isSealed(it)) return sealedCardEl(it);
   const c = el('div', { className: `card ${it.type}${it.pinned ? ' pinned' : ''}${it.kind === 'highlight' ? ' highlight' : ''}${it.kind === 'palette' ? ' palette' : ''}${it.gone ? ' gone' : ''}` });
   if (it.swatch && it.color) c.append(el('div', { className: 'swatch', style: `background:${it.color}` }));
-  if (it.image) c.append(coverEl(it));
+  if (it.audio) c.append(songCoverEl(it)); else if (it.image) c.append(coverEl(it));
   const pad = el('div', { className: 'pad' });
   if (it.type === 'image' && it.title && !/\.(png|jpe?g|webp|gif|heic|avif|bmp)$|^(img|dsc|screenshot|image)[ _-]?\d*$/i.test(it.title.trim())) pad.append(el('div', { className: 'cap' }, clip(it.title, 70))); // a picture's name shows when you hover it, never a file name
   if (sectionOf(it) !== 'inbox') pad.append(secChipEl(it));
@@ -613,7 +613,8 @@ function openItem(it) {
   const side = el('div', { className: 'side' });
 
   if (!editable) {
-    if (it.image) modal.append(el('div', { className: 'media' }, imageWithBoxes(it)));
+    if (it.audio) modal.append(el('div', { className: 'media' }, songCoverEl(it, true)));
+    else if (it.image) modal.append(el('div', { className: 'media' }, imageWithBoxes(it)));
     side.append(el('h2', {}, it.title), el('div', { className: 'meta' }, [it.site, it.kind, new Date(it.created).toLocaleDateString()].filter(Boolean).join(' · ')));
     if (it.summary) side.append(el('div', { className: 'summary' }, el('b', {}, 'SUMMARY '), it.summary));
     if (it.text) side.append(el('p', {}, it.text));
@@ -627,6 +628,7 @@ function openItem(it) {
     const row = el('div', { className: 'row' });
     if (it.url) row.append(el('button', { className: 'pill', onclick: () => window.mind.openExternal(it.url) }, 'Open'));
     if (it.localPath) row.append(el('button', { className: 'pill', onclick: async () => { const err = await window.mind.openPath(it.localPath); if (err) toast(err); } }, '▶ Play'));
+    if (it.audio) row.append(el('button', { className: 'pill', onclick: () => playSong(it) }, '▶ Play'));
     if (it.pdf && it.pdf.file) pdfButtons(it).forEach((b) => row.append(b));
     if (it.article) row.append(el('button', { className: 'pill ghost', onclick: () => readerView(it, side) }, 'Read'));
     if (it.type === 'link') row.append(el('button', { className: 'pill ghost', onclick: () => changePicture(it) }, it.image ? 'Change picture' : 'Add picture'));
@@ -764,6 +766,7 @@ addEventListener('drop', (e) => {
   e.preventDefault(); dragN = 0; $('#dropzone').hidden = true;
   [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/')).forEach(saveImage);
   [...e.dataTransfer.files].filter((f) => f.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv|avi)$/i.test(f.name)).forEach((f) => addLocalVideo(window.mind.pathForFile(f)));
+  [...e.dataTransfer.files].filter((f) => /\.(mp3|m4a|aac|ogg|oga|opus|flac|wav)$/i.test(f.name)).forEach((f) => addSongPath(window.mind.pathForFile(f)));
   [...e.dataTransfer.files].filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)).forEach((f) => addPdfPath(window.mind.pathForFile(f)));
   const t = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text');
   if (t && isUrl(t.split('\n')[0])) saveUrl(t.split('\n')[0]);

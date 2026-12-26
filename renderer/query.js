@@ -7,7 +7,7 @@
      "exact phrase"        those words in that order
      tag:travel  #travel   site:github.com   type:recipe   color:cobalt   object:dog   text:invoice   format:pdf
      created:2024-05  created:2024-05-01..2024-06-15  before:2024-01-01  after:2023-06  published:2023
-     notes links images quotes highlights articles books recipes products videos pdfs todos palettes repos papers movies websites gone
+     notes links images quotes highlights articles books recipes products videos music songs pdfs todos palettes repos papers movies websites gone
      pinned   trash        "may 19th", "19 may", plus every natural date the plain search knows ("last week", "in march")
    Pure functions (also loaded by the tests as a Node module). */
 (function (root) {
@@ -19,7 +19,7 @@
   const TYPE_WORDS = {
     notes: { type: 'note' }, links: { type: 'link' }, images: { type: 'image' }, pictures: { type: 'image' }, photos: { type: 'image' },
     quotes: { type: 'quote', notKind: 'highlight' }, highlights: { kind: 'highlight' }, capsules: { type: 'capsule' },
-    articles: { kind: 'article' }, books: { kind: 'book' }, recipes: { kind: 'recipe' }, products: { kind: 'product' }, videos: { kind: 'video' },
+    articles: { kind: 'article' }, books: { kind: 'book' }, recipes: { kind: 'recipe' }, products: { kind: 'product' }, videos: { kind: 'video' }, music: { kind: 'music' }, songs: { kind: 'music' },
     pdfs: { pdf: true }, gone: { gone: true }, dead: { gone: true }, broken: { gone: true }, todos: { todo: true }, tasks: { todo: true }, palettes: { kind: 'palette' }, repos: { kind: 'repo' }, papers: { kind: 'paper' },
     movies: { kind: 'movie' }, films: { kind: 'movie' }, games: { kind: 'game' }, homes: { kind: 'home' }, websites: { website: true },
   };

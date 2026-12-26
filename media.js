@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/avif': 'avif', 'image/bmp': 'bmp' };
 const MIME = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
 MIME.pdf = 'application/pdf'; // PDFs live here too (same content-hash naming), but are never treated as images
+Object.assign(MIME, require('./audio').AUDIO_MIME); // and so do songs
 const PREFIX = 'mind-media://f/';
 
 // A picture's size in pixels, read from its first bytes only (nothing is decoded). null when the format is not one of these.

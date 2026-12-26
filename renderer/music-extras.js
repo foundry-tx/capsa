@@ -117,13 +117,24 @@ function oldSong(songs, now = Date.now()) {
   return waiting.length ? waiting[Math.floor(now / DAY) % waiting.length] : null;
 }
 
+/* ---------- playlists and albums become collections ---------- */
+const playlistTag = (name, id) => `playlist-${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || String(id).slice(-6).toLowerCase()}`;
+function addCollection(name, tag) {
+  if (!db.spaces.some((s) => s.rule === `tag:${tag}`)) db.spaces.push({ id: uid(), name, rule: `tag:${tag}`, color: SPACE_COLORS[db.spaces.length % SPACE_COLORS.length] });
+}
+function asCollection(name, id, items) {
+  const title = String(name).slice(0, 60), tag = playlistTag(title, id);
+  items.forEach((it) => { it.tags = [...new Set([...(it.tags || []), tag])]; dirty.add(it.id); });
+  addCollection(title, tag);
+}
+
 /* ---------- a whole YouTube playlist ---------- */
 async function addYouTubePlaylist(listId) {
   toast('Reading the playlist…');
   const list = await window.mind.youtubePlaylist(listId);
   if (!list.ids.length) return toast('No videos were found. The playlist may be private.');
   const name = (list.title || 'YouTube playlist').slice(0, 60);
-  const tag = `playlist-${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || listId.slice(-6).toLowerCase()}`;
+  const tag = playlistTag(name, listId);
   let added = 0;
   for (const [n, id] of list.ids.entries()) {
     let it = db.items.find((i) => i.url && youtubeId(i.url) === id);
@@ -136,6 +147,6 @@ async function addYouTubePlaylist(listId) {
     saveSong(it);
     if (n % 5 === 4) { toast(`Adding songs… ${n + 1} of ${list.ids.length}`); render(); }
   }
-  if (!db.spaces.some((s) => s.rule === `tag:${tag}`)) db.spaces.push({ id: uid(), name, rule: `tag:${tag}`, color: SPACE_COLORS[db.spaces.length % SPACE_COLORS.length] });
+  addCollection(name, tag);
   persist(); render(); toast(`${added} songs added. The playlist is in Collections.`);
 }

@@ -40,8 +40,42 @@ async function makeYouTubeSong(it, known) { // turns a saved YouTube link into a
   it.site = 'YouTube'; delete it.fetching; delete it.fetchFailed; autoSection(it);
   return true;
 }
+/* ---------- songs from Spotify and Apple Music ---------- */
+function makeServiceSong(it, t) {
+  it.kind = 'music'; it.musicChecked = true; it.audio = { service: t.service, id: t.id, artist: t.artist, album: t.album, preview: t.preview, duration: t.duration };
+  it.title = t.title; it.text = [t.artist, t.album].filter(Boolean).join(' · ');
+  if (t.cover) it.image = t.cover;
+  it.tags = [...new Set([...(it.tags || []).filter((x) => x !== 'product'), 'link', 'music', t.service])];
+  it.site = SERVICES[t.service]; delete it.summary; delete it.article; delete it.fetching; delete it.fetchFailed; autoSection(it);
+}
+async function addServiceMusic(url) {
+  const link = musicLink(url); if (!link) return;
+  toast(`Reading from ${SERVICES[link.service]}…`);
+  const found = await window.mind.musicLink(url);
+  if (!found.tracks.length) return toast('No songs were found. The link may be private.');
+  const items = [];
+  for (const [n, t] of found.tracks.entries()) {
+    let it = db.items.find((i) => (i.audio?.service === t.service && i.audio.id === t.id) || i.url === t.url || (link.kind === 'track' && i.url === url));
+    const fresh = !it;
+    if (fresh) it = { id: uid(), type: 'link', url: t.url || url, created: Date.now() - n, pinned: false, title: '', text: '', tags: ['link'], color: null };
+    else if (it.trashed) restoreItem(it);
+    makeServiceSong(it, t);
+    if (it.image) it.color = await dominantColor(it.image);
+    if (fresh) db.items.unshift(it);
+    dirty.add(it.id); items.push(it);
+  }
+  if (link.kind !== 'track') asCollection(found.name || `${SERVICES[link.service]} ${link.kind}`, link.id, items);
+  persist(); render(); toast(link.kind === 'track' ? 'Song saved' : `${items.length} songs saved. They are in Collections.`);
+}
+
 // Puts a saved YouTube link in Music when it is a song: by its address or title, else by YouTube's own category.
 async function sortIfSong(it) {
+  const link = !it.audio && !it.musicChecked && musicLink(it.url);
+  if (link && link.kind === 'track') {
+    const found = await window.mind.musicLink(it.url); if (!found.tracks[0]) return false;
+    makeServiceSong(it, found.tracks[0]); if (it.image) it.color = await dominantColor(it.image);
+    return true;
+  }
   const id = youtubeId(it.url); if (!id || it.audio || it.musicChecked) return false;
   const info = await window.mind.youtubeInfo(id);
   if (info.music || looksLikeSong(it.url, it.title, info.author)) return makeYouTubeSong(it, info);
@@ -50,7 +84,7 @@ async function sortIfSong(it) {
 }
 // Once, for links saved before Capsa knew about songs. One at a time, and only those filed as videos.
 async function sortSavedSongs() {
-  for (const it of live().filter((i) => i.kind === 'video' && !i.fetching && !i.musicChecked && youtubeId(i.url))) {
+  for (const it of live().filter((i) => !i.fetching && !i.musicChecked && !i.audio && ((i.kind === 'video' && youtubeId(i.url)) || musicLink(i.url)?.kind === 'track'))) {
     const moved = await sortIfSong(it);
     if (moved || it.musicChecked) { dirty.add(it.id); persist(); }
     if (moved && $('#overlay').hidden) render();
@@ -59,10 +93,11 @@ async function sortSavedSongs() {
 }
 
 async function addYouTubeSong() {
-  const v = await ask('Add music from YouTube', [{ key: 'url', label: 'Link to a song, video or playlist', hint: 'A playlist link (youtube.com/playlist?list=…) adds every song.' }], 'Add');
+  const v = await ask('Add music from a link', [{ key: 'url', label: 'YouTube, Spotify or Apple Music link', hint: 'A playlist or album link adds every song. Spotify and Apple Music play 30-second previews.' }], 'Add');
   if (!v) return;
+  if (musicLink(v.url)) return addServiceMusic(v.url);
   if (youtubeListId(v.url)) return addYouTubePlaylist(youtubeListId(v.url));
-  if (!youtubeId(v.url)) return toast('That is not a link to a YouTube video');
+  if (!youtubeId(v.url)) return toast('That is not a YouTube, Spotify or Apple Music link');
   const id = youtubeId(v.url);
   const old = db.items.find((i) => i.url && youtubeId(i.url) === id);
   if (old && old.trashed) restoreItem(old);
@@ -82,6 +117,8 @@ function keepAsVideo(it) {
 function musicButtons(it) {
   const b = (label, cls, fn) => el('button', { className: `pill${cls ? ' ' + cls : ''}`, onclick: fn }, label);
   if (it.audio) return [b('▶ Play', '', () => playSong(it)), b('Play next', 'ghost', () => playNext(it)), ...(it.audio.yt ? [b('Keep as video', 'ghost', () => keepAsVideo(it))] : [])];
+  const link = musicLink(it.url);
+  if (link) return [b(link.kind === 'track' ? '♫ Play as music' : '♫ Add its songs to Music', 'ghost', async () => { closeModal(); await addServiceMusic(it.url); })];
   return it.url && youtubeId(it.url) ? [b('♫ Play as music', 'ghost', () => playAsMusic(it))] : [];
 }
 
@@ -126,11 +163,12 @@ setVolume(volume);
 const volumeEl = () => el('label', { className: 'vol', title: 'Volume' }, el('span', {}, '🔊'),
   el('input', { type: 'range', className: 'volume', min: 0, max: 100, value: Math.round(volume * 100), ariaLabel: 'Volume', oninput() { setVolume(this.value / 100); } }));
 
+const playable = (i) => !!(i.audio && (i.audio.file || i.audio.yt || i.audio.preview));
 // What plays after what: the songs on screen when play was pressed (a collection, a tag, a search), else every song.
 function startQueue(it) {
-  const shown = visible().filter((i) => i.kind === 'music' && i.audio).map((i) => i.id);
+  const shown = visible().filter((i) => i.kind === 'music' && playable(i)).map((i) => i.id);
   const inView = shown.includes(it.id);
-  player.base = inView ? shown : musicSongs().map((i) => i.id);
+  player.base = inView ? shown : musicSongs().filter(playable).map((i) => i.id);
   player.from = inView && state.space ? db.spaces.find((s) => s.id === state.space)?.name || '' : '';
   player.order = shuffle ? shuffled(player.base, it.id) : [...player.base];
 }
@@ -152,13 +190,14 @@ function cycleRepeat() {
 
 function playSong(it, { show = true, queued = false } = {}) {
   if (!it || !it.audio) return;
+  if (!playable(it)) return toast(`${SERVICES[it.audio.service] || 'This service'} shares no preview of this song. Open it to listen.`);
   if (!queued) startQueue(it);
   it.audio = { ...it.audio, played: Date.now() }; dirty.add(it.id); persist();
   if (player.id !== it.id) {
     silence();
     player.id = it.id;
     if (it.audio.yt) { deck = ytDeck; $('#ytbox').hidden = false; ytDeck.load(it.audio.yt, $('#ytbox')); }
-    else { deck = songAudio; songAudio.src = it.audio.file; }
+    else { deck = songAudio; songAudio.src = it.audio.file || it.audio.preview; }
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: it.title || '', artist: it.audio.artist || '', album: it.audio.album || '' });
   }
   deck.play().catch(() => toast('This song could not be played'));
@@ -198,8 +237,9 @@ function openTurntable() {
     btn('tt-close', 'Keep playing and go back (Esc)', '×', closeTurntable),
     it.audio.yt ? btn('tt-watch', 'Show the video instead of the record', 'Watch video', () => watchVideo(!t.classList.contains('watch'))) : '',
     el('div', { className: 'tt-deck' }, recordEl(it), el('div', { className: 'tt-arm' }, el('i'))),
-    el('div', { className: 'tt-info' }, el('h2', {}, it.title || 'Untitled'), el('p', {}, (it.audio.yt ? it.audio.artist : it.text) || ''), el('p', { className: 'tt-from' }, [player.from, player.order.length > 1 ? `${player.order.indexOf(it.id) + 1} of ${player.order.length}` : ''].filter(Boolean).join(' · '))),
+    el('div', { className: 'tt-info' }, el('h2', {}, it.title || 'Untitled'), el('p', {}, (it.audio.yt ? it.audio.artist : it.text) || ''), el('p', { className: 'tt-from' }, [it.audio.service ? `30-second preview from ${SERVICES[it.audio.service]}` : '', player.from, player.order.length > 1 ? `${player.order.indexOf(it.id) + 1} of ${player.order.length}` : ''].filter(Boolean).join(' · '))),
     el('div', { className: 'tt-bar' }, el('span', { className: 'tt-now' }, '0:00'), seek, el('span', { className: 'tt-len' }, songTime(it.audio.duration))),
+    it.audio.service ? el('button', { type: 'button', className: 'tt-chip tt-full', onclick: () => { deck.pause(); window.mind.openExternal(it.url); } }, `Full song in ${SERVICES[it.audio.service]} ↗`) : '',
     el('div', { className: 'tt-keys' },
       btn('tt-key shuffle', 'Shuffle', '⇄', toggleShuffle),
       btn('tt-key', 'Previous song', '⏮', () => stepSong(-1)),

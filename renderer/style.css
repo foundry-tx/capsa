@@ -689,3 +689,4 @@ body:has(#turntable:not([hidden])){overflow:hidden} /* no page scrollbar behind 
 .mood{border:1px solid var(--line);background:transparent;color:inherit;border-radius:99px;padding:4px 12px;font-size:12px;cursor:pointer}
 .mood.on{background:var(--accent);border-color:var(--accent);color:#fff}
 @media(max-height:820px){#turntable{gap:1.4vh}#turntable .tt-deck{width:min(42vh,70vw)}}
+#turntable>.tt-full{z-index:1}

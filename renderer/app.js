@@ -405,7 +405,7 @@ function openPalette() {
     { label: 'Constellation', hint: 'explore', run: to({ view: 'graph' }) }, { label: 'Rhythm', hint: 'explore', run: to({ view: 'insights' }) },
     { label: 'Seal a time capsule', hint: 'new', run: newCapsule }, { label: 'Focus Room', hint: 'write', run: () => openFocusRoom(saveNote('', '')) },
     { label: 'Export view as a web page', hint: 'share', run: exportPage },
-    { label: 'Pick a color from the screen', hint: 'detect', run: pickScreenColor }, { label: 'Add video files…', hint: 'video', run: addVideoFiles }, { label: 'Add music…', hint: 'music', run: addSongFiles }, { label: 'Add music from YouTube…', hint: 'music', run: addYouTubeSong }, { label: 'Add PDF files…', hint: 'pdf', run: addPdfFiles },
+    { label: 'Pick a color from the screen', hint: 'detect', run: pickScreenColor }, { label: 'Add video files…', hint: 'video', run: addVideoFiles }, { label: 'Add music…', hint: 'music', run: addSongFiles }, { label: 'Add music from YouTube, Spotify or Apple Music…', hint: 'music', run: addYouTubeSong }, { label: 'Add PDF files…', hint: 'pdf', run: addPdfFiles },
     { label: 'Find quotes in my notes', hint: 'detect', run: findQuotesInNotes }, { label: 'Re-scan images and text (colors, kinds, OCR)', hint: 'detect', run: rescanAll },
     { label: 'Sections', hint: 'go to', run: to({ view: 'sections', section: null }) },
     ...sectionList().map((s) => ({ label: `Section: ${s.name}`, hint: s.icon, run: to({ view: 'sections', section: s.id }) })),

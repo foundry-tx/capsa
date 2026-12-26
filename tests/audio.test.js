@@ -128,3 +128,25 @@ test('a playlist link and its page give the videos in order', () => {
   const html = '<title>Mix &amp; more - YouTube</title> "contentId":"aaaaaaaaaaa" "playlistVideoRenderer":{"videoId":"bbbbbbbbbbb" "contentId":"aaaaaaaaaaa" "contentId":"PLnotavideo12"';
   assert.deepStrictEqual(youtubePlaylist(html), { title: 'Mix & more', ids: ['aaaaaaaaaaa', 'bbbbbbbbbbb'] });
 });
+
+test('Spotify and Apple Music links are recognised, and nothing else', () => {
+  const { musicLink } = require('../renderer/services');
+  const id = '4cOdK2wGLETKBW3PvgPWqT';
+  assert.deepStrictEqual(musicLink(`https://open.spotify.com/intl-de/track/${id}?si=x`), { service: 'spotify', kind: 'track', id, country: '' });
+  assert.strictEqual(musicLink(`https://open.spotify.com/playlist/${id}`).kind, 'playlist');
+  assert.deepStrictEqual(musicLink('https://music.apple.com/in/album/x/1073359412?i=1073359663'), { service: 'apple', kind: 'track', id: '1073359663', country: 'in' });
+  assert.strictEqual(musicLink('https://music.apple.com/us/album/x/1073359412').kind, 'album');
+  for (const bad of [`https://open.spotify.com.evil.test/track/${id}`, 'https://open.spotify.com/track/short', 'https://music.apple.com/us/playlist/x/pl.abc', 'http://open.spotify.com/track/' + id, 'nothing'])
+    assert.strictEqual(musicLink(bad), null, bad);
+});
+
+test('a preview may only come from the two services', () => {
+  const { appleTracks, spotifyTracks } = require('../renderer/services');
+  const r = (previewUrl) => appleTracks({ results: [{ wrapperType: 'track', kind: 'song', trackId: 5, trackName: 'A', previewUrl }] }).tracks[0].preview;
+  assert.ok(r('https://audio-ssl.itunes.apple.com/a.m4a'));
+  assert.strictEqual(r('https://evil.test/a.m4a'), '');
+  assert.deepStrictEqual(spotifyTracks('<html>changed</html>', { kind: 'track' }), { name: '', tracks: [] });
+  const song = (audio) => sanitizeData({ items: [{ id: 'a', type: 'link', kind: 'music', created: 1, audio }] }, {}).items[0].audio;
+  assert.ok(song({ service: 'apple', id: '5', preview: 'https://audio-ssl.itunes.apple.com/a.m4a' }));
+  assert.strictEqual(song({ service: 'apple', id: '5', preview: 'https://evil.test/a.mp3' }), undefined);
+});

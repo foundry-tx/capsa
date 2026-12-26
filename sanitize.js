@@ -97,7 +97,9 @@ function sanitizeItem(raw, opts = {}) {
     const a = plain(it.audio, 5000);
     const file = a && typeof a.file === 'string' && /^mind-media:\/\/f\/[\w.-]+\.(mp3|m4a|aac|ogg|oga|opus|flac|wav)$/i.test(a.file);
     const yt = a && a.file === undefined && typeof a.yt === 'string' && /^[\w-]{11}$/.test(a.yt); // a song played by YouTube's own player
-    if (file || yt) it.audio = a; else delete it.audio;
+    const service = a && a.file === undefined && (a.service === 'spotify' || a.service === 'apple') && typeof a.id === 'string' && /^[A-Za-z0-9]{1,40}$/.test(a.id) // a song from a music service
+      && (!a.preview || /^https:\/\/(p\.scdn\.co|audio-ssl\.itunes\.apple\.com)\//.test(a.preview));
+    if (file || yt || service) it.audio = a; else delete it.audio;
   }
   if ('video' in it) { const v = plain(it.video, 5000); if (v) { if (v.thumb && !(typeof v.thumb === 'string' && /^https?:\/\//i.test(v.thumb))) delete v.thumb; it.video = v; } else delete it.video; }
   for (const k of ['detected']) if (k in it) { const v = plain(it[k], 50000); if (v) it[k] = v; else delete it[k]; }

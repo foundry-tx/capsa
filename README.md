@@ -153,6 +153,8 @@ The article text is kept, so it survives the page going offline.
 - **Playlists.** Open a collection that has songs and press "Play songs". Only those play, in the order shown. To put a song in a collection, give it a tag the collection looks for.
 - Songs make your library and its backups larger, like any other file you keep in it.
 
+**From Spotify and Apple Music:** paste a song, album or playlist link into the same box (Apple Music playlists are not supported). Capsa saves the title, artist and cover, and plays the public **30-second preview**. These services do not let other apps play whole songs, so "Full song" opens them. Adding or playing contacts Spotify or Apple.
+
 On the turntable and in Music:
 
 - **Up next** lists what plays after this song. "Play next" on a song's detail view puts it at the front.
@@ -160,9 +162,9 @@ On the turntable and in Music:
 - **Hear again** suggests a song you saved over two weeks ago and have not played lately.
 - **Sleep timer:** 15, 30 or 60 minutes.
 - **Sound ring** moves around the record with song files. It cannot work for YouTube songs.
-- **YouTube playlists.** Paste a playlist link into "Add music from YouTube". Its songs (up to about 100) become a collection.
+- **YouTube playlists.** Paste a playlist link into "Add music from YouTube, Spotify or Apple Music". Its songs (up to about 100) become a collection.
 
-**From YouTube:** use the ✦ menu and "Add music from YouTube", or open a saved YouTube link and press "Play as music". A link goes to Music by itself when YouTube files it under Music, including videos you saved earlier. "Keep as video" moves one back, and it stays there.
+**From YouTube:** use the ✦ menu and "Add music from YouTube, Spotify or Apple Music", or open a saved YouTube link and press "Play as music". A link goes to Music by itself when YouTube files it under Music, including videos you saved earlier. "Keep as video" moves one back, and it stays there.
 
 - Capsa does not download anything from YouTube. It plays the song with YouTube's own player, kept out of sight so you see only the record. "Watch video" shows it, which is also how you skip an advert.
 - It needs the internet, may show ads, and some owners do not allow their videos to play inside other apps. "Open" plays those on YouTube.

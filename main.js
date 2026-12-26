@@ -9,6 +9,7 @@ const { Readable } = require('stream');
 const { Store } = require('./store');
 const { sanitizeData, sanitizeItem } = require('./sanitize');
 const { Media, EXT, MIME, TOO_BIG_SVG } = require('./media');
+const { musicLink, spotifyTracks, appleTracks } = require('./renderer/services');
 const { AUDIO_EXT, AUDIO_MIME, looksLikeAudio, readAudioInfo, serveRange, youtubeCategory, youtubePlaylist } = require('./audio');
 const { scan } = require('./importers');
 const ocr = require('./ocr');
@@ -477,6 +478,24 @@ ipcMain.handle('audio:add', async (_e, p) => {
   } catch (e) { return { ok: false, error: `Could not add it: ${e.message}` }; }
 });
 // The title, channel and picture of a YouTube video, from YouTube's public "oEmbed" answer. Only an id is accepted, never a link.
+// The songs behind a Spotify or Apple Music link. Only links of those two shapes are fetched.
+ipcMain.handle('music:link', async (_e, url) => {
+  const link = musicLink(url); if (!link) return { name: '', tracks: [] };
+  try {
+    const apple = link.service === 'apple';
+    const res = await net.fetch(apple ? `https://itunes.apple.com/lookup?id=${link.id}&country=${link.country}${link.kind === 'album' ? '&entity=song&limit=100' : ''}`
+      : `https://open.spotify.com/embed/${link.kind}/${link.id}`, { headers: UA, signal: AbortSignal.timeout(FETCH_MS) });
+    if (!res.ok) return { name: '', tracks: [] };
+    const body = (await readCapped(res, 3_000_000, true)).toString('utf8');
+    const found = apple ? appleTracks(JSON.parse(body)) : spotifyTracks(body, link);
+    const covers = new Map(); // the songs of an album share one picture
+    for (const t of found.tracks) {
+      if (t.cover && !covers.has(t.cover)) { const got = await cacheImage(t.cover); covers.set(t.cover, got.startsWith('mind-media:') ? got : ''); }
+      t.cover = covers.get(t.cover) || '';
+    }
+    return found;
+  } catch { return { name: '', tracks: [] }; } // offline, or the service changed its page
+});
 ipcMain.handle('youtube:playlist', async (_e, id) => {
   id = String(id || ''); if (!/^[\w-]{10,60}$/.test(id)) return { title: '', ids: [] };
   try {

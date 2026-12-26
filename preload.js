@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('mind', {
   audioPick: inv('audio:pick'),
   audioAdd: inv('audio:add'),
   youtubeInfo: inv('youtube:info'),
+  musicLink: inv('music:link'),
   youtubePlaylist: inv('youtube:playlist'),
   pdfPick: inv('pdf:pick'),
   pdfAdd: inv('pdf:add'),

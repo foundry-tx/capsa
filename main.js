@@ -9,7 +9,7 @@ const { Readable } = require('stream');
 const { Store } = require('./store');
 const { sanitizeData, sanitizeItem } = require('./sanitize');
 const { Media, EXT, MIME, TOO_BIG_SVG } = require('./media');
-const { AUDIO_EXT, AUDIO_MIME, looksLikeAudio, readAudioInfo, serveRange } = require('./audio');
+const { AUDIO_EXT, AUDIO_MIME, looksLikeAudio, readAudioInfo, serveRange, youtubeCategory } = require('./audio');
 const { scan } = require('./importers');
 const ocr = require('./ocr');
 const { pathToFileURL, fileURLToPath } = require('url');
@@ -479,7 +479,11 @@ ipcMain.handle('audio:add', async (_e, p) => {
 // The title, channel and picture of a YouTube video, from YouTube's public "oEmbed" answer. Only an id is accepted, never a link.
 ipcMain.handle('youtube:info', async (_e, id) => {
   id = String(id || ''); if (!/^[\w-]{11}$/.test(id)) return {};
-  const out = { title: '', author: '', image: '' };
+  const out = { title: '', author: '', image: '', music: false, checked: false };
+  try { // YouTube files every video under a category, and says it on the video's own page
+    const res = await net.fetch(`https://www.youtube.com/watch?v=${id}`, { headers: UA, signal: AbortSignal.timeout(FETCH_MS) });
+    if (res.ok) { const c = youtubeCategory((await readCapped(res, 2_000_000, true)).toString('utf8')); out.checked = !!c; out.music = c === 'Music'; }
+  } catch { /* offline: asked again another time */ }
   try {
     const res = await net.fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`, { headers: UA, signal: AbortSignal.timeout(FETCH_MS) });
     if (res.ok) { const j = JSON.parse((await readCapped(res, 100_000)).toString('utf8')); out.title = String(j.title || '').slice(0, 300); out.author = String(j.author_name || '').slice(0, 300); }

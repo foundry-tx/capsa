@@ -150,7 +150,7 @@ The article text is kept, so it survives the page going offline.
 - Close the turntable to keep listening while you browse. Space plays and pauses, Esc goes back, and your keyboard's media keys work.
 - Songs make your library and its backups larger, like any other file you keep in it.
 
-**From YouTube:** use the ✦ menu and "Add music from YouTube", or open a saved YouTube link and press "Play as music". Links from YouTube Music and titles such as "official video" or "lyrics" go to Music by themselves.
+**From YouTube:** use the ✦ menu and "Add music from YouTube", or open a saved YouTube link and press "Play as music". A link goes to Music by itself when YouTube files it under Music, including videos you saved earlier. "Keep as video" moves one back, and it stays there.
 
 - Capsa does not download anything from YouTube. It plays the song in YouTube's own player, which stays on screen next to the record. YouTube's rules require this.
 - It needs the internet, may show ads, and some owners do not allow their videos to play inside other apps. "Open" plays those on YouTube.

@@ -95,3 +95,10 @@ test('a YouTube song from a sync folder may only name a video id', () => {
   assert.ok(song({ yt: 'dQw4w9WgXcQ' }));
   for (const bad of [{ yt: '../../etc' }, { yt: 'dQw4w9WgXcQ?x=1' }, { yt: 'dQw4w9WgXcQ', file: 'file:///etc/passwd' }]) assert.strictEqual(song(bad), undefined);
 });
+
+test('the category is read from a YouTube video page', () => {
+  const { youtubeCategory } = require('../audio');
+  assert.strictEqual(youtubeCategory('<meta itemprop="genre" content="Music">'), 'Music');
+  assert.strictEqual(youtubeCategory('{"category":"Music","x":1}'), 'Music');
+  assert.strictEqual(youtubeCategory('<html>a consent page</html>'), '');
+});

@@ -28,18 +28,36 @@ async function addSongPath(p, opts = {}) {
 async function addSongFiles() { for (const p of await window.mind.audioPick()) await addSongPath(p); }
 
 /* ---------- songs from YouTube ---------- */
-async function makeYouTubeSong(it) { // turns a saved YouTube link into a song
+async function makeYouTubeSong(it, known) { // turns a saved YouTube link into a song
   const id = youtubeId(it.url); if (!id) return false;
-  const info = await window.mind.youtubeInfo(id);
+  const info = known || await window.mind.youtubeInfo(id);
   const artist = String(info.author || '').replace(/ - Topic$/, '');
-  it.kind = 'music'; it.audio = { yt: id, artist, duration: it.audio?.duration || 0 };
+  it.kind = 'music'; it.musicChecked = true; it.audio = { yt: id, artist, duration: it.audio?.duration || Number(it.video?.duration) || 0 };
   if (info.title && (!it.title || it.title === it.url || / - YouTube$/.test(it.title))) it.title = info.title;
   if (!it.text) it.text = artist;
   if (info.image) { it.image = info.image; it.color = await dominantColor(info.image); }
-  it.tags = [...new Set([...(it.tags || []).filter((t) => t !== 'video'), 'link', 'music'])];
+  it.tags = [...new Set([...(it.tags || []).filter((t) => t !== 'video' && t !== 'product'), 'link', 'music'])];
   it.site = 'YouTube'; delete it.fetching; delete it.fetchFailed; autoSection(it);
   return true;
 }
+// Puts a saved YouTube link in Music when it is a song: by its address or title, else by YouTube's own category.
+async function sortIfSong(it) {
+  const id = youtubeId(it.url); if (!id || it.audio || it.musicChecked) return false;
+  const info = await window.mind.youtubeInfo(id);
+  if (info.music || looksLikeSong(it.url, it.title, info.author)) return makeYouTubeSong(it, info);
+  if (info.checked) it.musicChecked = true; // YouTube answered and it is not music: not asked again
+  return false;
+}
+// Once, for links saved before Capsa knew about songs. One at a time, and only those filed as videos.
+async function sortSavedSongs() {
+  for (const it of live().filter((i) => i.kind === 'video' && !i.fetching && !i.musicChecked && youtubeId(i.url))) {
+    const moved = await sortIfSong(it);
+    if (moved || it.musicChecked) { dirty.add(it.id); persist(); }
+    if (moved && $('#overlay').hidden) render();
+    await new Promise((r) => setTimeout(r, 800));
+  }
+}
+
 async function addYouTubeSong() {
   const v = await ask('Add music from YouTube', [{ key: 'url', label: 'Link to the song or video' }], 'Add');
   if (!v) return;
@@ -56,7 +74,7 @@ async function addYouTubeSong() {
 async function playAsMusic(it) { await makeYouTubeSong(it); dirty.add(it.id); persist(); render(); playSong(it); }
 function keepAsVideo(it) {
   if (player.id === it.id) stopSong();
-  it.kind = 'video'; delete it.audio; it.tags = [...new Set([...(it.tags || []).filter((t) => t !== 'music'), 'video'])];
+  it.kind = 'video'; it.musicChecked = true; delete it.audio; it.tags = [...new Set([...(it.tags || []).filter((t) => t !== 'music'), 'video'])];
   autoSection(it); dirty.add(it.id); persist(); closeModal();
 }
 // the buttons for the detail view
@@ -134,7 +152,7 @@ function openTurntable() {
     el('div', { className: 'tt-wall', style: it.image ? `background-image:url("${it.image}")` : '' }),
     btn('tt-close', 'Keep playing and go back (Esc)', '×', closeTurntable),
     el('div', { className: 'tt-deck' }, recordEl(it), el('div', { className: 'tt-arm' }, el('i'))),
-    el('div', { className: 'tt-info' }, el('h2', {}, it.title || 'Untitled'), el('p', {}, it.text || '')),
+    el('div', { className: 'tt-info' }, el('h2', {}, it.title || 'Untitled'), el('p', {}, (it.audio.yt ? it.audio.artist : it.text) || '')),
     el('div', { className: 'tt-bar' }, el('span', { className: 'tt-now' }, '0:00'), seek, el('span', { className: 'tt-len' }, songTime(it.audio.duration))),
     el('div', { className: 'tt-keys' },
       btn('tt-key', 'Previous song', '⏮', () => stepSong(-1)),

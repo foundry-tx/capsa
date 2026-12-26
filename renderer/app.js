@@ -206,7 +206,7 @@ JOB_STAGES.fetch = async (item) => {
     if (m.image) item.color = await dominantColor(m.image);
   } else { item.tags = [...new Set([...(item.tags || []), 'link', new URL(url).hostname.replace(/^www\./, '').split('.')[0]])]; await tagVideoByUrl(item); }
   if (keepTitle) item.title = keepTitle;
-  if (youtubeId(url) && looksLikeSong(url, item.title)) await makeYouTubeSong(item); // a clear song goes to Music
+  await sortIfSong(item); // a song goes to Music
   if (!item.image && !item.video && !item.pdf && !item.noShot && (m.ok ? m.fileKind !== 'image' && !m.fileKind : /^HTTP (4|5)\d\d/.test(m.error || ''))) enqueue(item.id, 'shot'); // no picture (or the page refused a plain fetch): take one of the page in a real browser
   delete item.fetching; delete item.fetchFailed; autoSection(item); dirty.add(item.id);
   enhance(item, true); detectQueue(); pdfQueue();
@@ -818,6 +818,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if
   applyTheme(); render(); syncNow(); checkCapsules(); enrichQueue();
   sortItems(db.items.filter((i) => !i.section)); // sort anything saved before sections existed
   detectTextAll(); detectQueue(); // colors, kinds and text for anything saved before detection existed
+  setTimeout(() => sortSavedSongs(), 4000); // songs saved as videos move to Music (music.js)
   runJobs(); // work left over from last time (a page saved while offline, the app closed mid-fetch)
   setTimeout(queueVision, 20000); // pictures for a local vision model, if one is installed
   tagVideosByUrl(db.items.filter((i) => i.type === 'link' && !i.trashed)).then(() => persist());

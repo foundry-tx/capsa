@@ -189,4 +189,7 @@ function serveRange(file, header, headers, Readable) {
   return new Response(size ? Readable.toWeb(fs.createReadStream(file, { start, end })) : null, { status: r ? 206 : 200, headers: out });
 }
 
-module.exports = { AUDIO_MIME, AUDIO_EXT, looksLikeAudio, readAudioInfo, byteRange, serveRange };
+// The category written on a YouTube video's page ("Music", "Education"…), or '' when the page does not say.
+const youtubeCategory = (html) => (/itemprop="genre" content="([^"]{1,60})"/.exec(html) || /"category":"([^"\\]{1,60})"/.exec(html) || [])[1] || '';
+
+module.exports = { youtubeCategory, AUDIO_MIME, AUDIO_EXT, looksLikeAudio, readAudioInfo, byteRange, serveRange };

@@ -266,6 +266,26 @@ Build the Mac app on a Mac, as it has to be signed there. Or use GitHub: open **
 - **Windows and Mac:** the builds are not signed, so Windows and macOS will warn you. On a Mac, right-click the app and
   choose **Open** the first time.
 
+### Update Capsa
+
+Quit Capsa first. Your library is kept separately from the app, so updating does not touch it. A backup from Settings
+before you update is still a good idea.
+
+**If you installed on Linux with the script,** run this in the folder you cloned, then open Capsa again:
+
+```bash
+git pull
+npm install
+npm run models
+bash scripts/install-linux.sh
+```
+
+**If you run from source,** run the same first three commands, then `npm start`.
+
+**If you downloaded a build,** get the newest one from the [releases page](https://github.com/foundry-tx/capsa/releases),
+delete the old app folder and unpack the new one in its place. Capsa does not update itself. A release can be older than
+the code on `main`, so a new feature described here may need the source install until the next release.
+
 ## Your data
 
 Your library is normally in `Documents/Capsa`: the database `capsa.db`, pictures and PDFs in `media`, and snapshots in
